@@ -1,0 +1,79 @@
+# Decisões de projeto
+
+Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um código (D#) para referência.
+
+## 1. Contexto
+
+- **D1 — Uso e plataforma:** uso individual, local. Deve rodar em Windows 11 **e** Windows 10 (outro ambiente). Nenhum dado sai da máquina. Empacotamento/containerização será tratado em outro momento.
+- **D2 — Volume:** variável. Arquivos de até ~2 GB já ocorreram, embora sejam raros.
+- **D11 — Memória:** carregar o arquivo inteiro na memória é aceitável. Máquinas de 8 GB existem, mas não serão usadas para arquivos de ~2 GB.
+
+## 2. Princípio de integridade
+
+- **D3 — Preservar vícios:** fora das colunas tratadas, nada muda. Nas colunas tratadas, o valor novo preserva o tipo do dado, o comprimento, a classe de cada caractere (dígito → dígito, letra → letra, mesma caixa), pontuação e espaços nas mesmas posições, nulos e vazios, e os erros de digitação/estrutura (ex.: CPF com 10 dígitos continua com 10). O app **não** limpa nem corrige dados.
+
+## 3. Catálogo de técnicas
+
+- **D4 — Cifragem reversível** (une "mascaramento estático com recuperação" e "encriptação com chave"): troca o valor por outro de mesmo formato. A chave existe só no ato da cifragem — nunca é gravada em lugar algum. A decifragem é feita pelo próprio app, e o usuário precisa ter guardado a chave.
+- **D5 — Cifragem irreversível** ("encriptação sem chave"): mesmo formato, chave aleatória descartada ao final. Não há recuperação possível.
+- **D6 — Substituição por lógicas:** troca por valor fictício e plausível, gerado por regras (matrizes de nome/sobrenome, CPF, regras customizadas). Irreversível.
+- **D7 — Embaralhamento entre linhas** ("scrambler"): os valores da coluna são permutados entre as linhas. Preserva a distribuição e as estatísticas da coluna (média etc.), mas quebra o vínculo com o resto da linha.
+- **D8 — Redação** ("redacting"): em texto, caracteres trocados por um símbolo fixo, mantendo o comprimento. Em colunas numéricas ou de data, o usuário escolhe entre um valor fixo e nulo.
+- **D9 — Injeção de ruído:** para colunas numéricas e de data, soma um desvio aleatório. Intensidade configurada por coluna.
+- **D10 — Temperar:** ruído direcionado — dar um peso ou desvio padrão diferente aos dados como são apresentados. A redução de precisão (ex.: idade → faixa, data → mês/ano) é uma forma de temperar.
+- **D12 — Excel (xlsx):** o arquivo é reescrito. Valores, tipos, abas e formatos de número/data são mantidos; cores, fórmulas (gravadas como valor calculado), gráficos e formatação condicional se perdem. A interface **avisa antes** (tooltip/aviso) o que será perdido, para o usuário decidir se segue ou converte o arquivo por conta própria antes. O relatório final também registra as perdas.
+
+### 3a. Consistência
+
+- **D13 — Consistência opcional:** interruptor "Consistente" por coluna. Ligado por padrão em D5 (cifragem irreversível) e D6 (substituição), valendo dentro da execução; desligado, cada ocorrência recebe substituto independente. Em D4 (cifragem reversível) é inerente e não pode ser desligado. Tooltip explica a troca (preserva contagens/joins × expõe frequências).
+- **D22 — Vários arquivos por execução:** uma execução pode tratar vários arquivos, com a mesma chave e consistência entre eles.
+
+### 3b. Geradores fictícios
+
+- **D14 — Nomes:** o substituto preserva o número de partes (incluindo partículas como "da", "de"), a caixa, a presença ou ausência de acentos e o gênero do primeiro nome. Matrizes de primeiros nomes (com gênero) e sobrenomes brasileiros comuns, a partir de fontes públicas (ex.: IBGE).
+- **D15 — CPF/CNPJ:** dígitos verificadores forçados a ficar **errados** — nunca gera um documento válido nem acerta um real. Pontuação, comprimento e vícios do original preservados (D3).
+
+### 3c. Regras customizáveis
+
+- **D16 — Linguagem de máscara por coluna:** `#` dígito, `A` maiúscula, `a` minúscula, `*` alfanumérico, `[ABC]`/`[A-F]` conjunto, demais caracteres literais (ex.: matrícula `#######A`). O app sugere a máscara a partir de uma amostra; o usuário ajusta. Valores fora da máscara são tratados caractere a caractere. A sintaxe fica disponível num **tooltip** na interface. Regex completo fica para depois.
+
+### 3d. Chaves
+
+- **D17 — Origem da chave:** duas opções. (a) Padrão: o app gera uma chave aleatória longa e a mostra uma única vez. (b) Opcional: o usuário digita uma senha e a chave é derivada com Argon2id, com aviso exigindo senha longa.
+- **D18 — Escopo da chave:** uma única chave por execução; sub-chaves por coluna derivadas internamente.
+- **D19 — Campos curtos:** a cifragem reversível (FF1) é bloqueada em colunas com menos de **1 milhão de valores possíveis** (domínio mínimo exigido pelo rascunho NIST SP 800-38G Rev.1), com explicação na interface e sugestão de outra técnica. A coluna inteira só é bloqueada se a maioria dos valores estiver abaixo do limite.
+- **D35 — Valores curtos em coluna cifrável:** quando a coluna passa no limite mas alguns valores são curtos demais (ex.: "Ana" = 26³ ≈ 17 mil possibilidades), o usuário escolhe por coluna, com tooltip explicativo: **(padrão) cifrar mesmo assim**, com o relatório contando quantos ficaram fracos; ou **redigir os curtos**, que então não poderão ser revertidos, com o relatório contando quantos.
+
+### Ruído e temperar
+
+- **D20 — Parâmetros do ruído:** intensidade em percentual, valor absoluto ou desvio padrão (normal). Resultado arredondado ao tipo original; limites mínimo/máximo opcionais.
+- **D21 — Formas de temperar:** (1) reduzir precisão — arredondar, agrupar em faixas, truncar datas; (2) reescalar a dispersão em torno da média (muda o desvio padrão, mantém a média); (3) aplicar um peso (fator multiplicativo). Sem condicionamento por grupos na v1.
+
+## 4. Interface
+
+- **D23 — Fluxo:** (1) Abrir arquivos, com avisos de xlsx; (2) Prévia com colunas suspeitas de PII pré-marcadas — decisão sempre do usuário; (3) Configurar técnica/parâmetros/máscara/consistência por coluna; (4) Executar, com exibição única da chave; (5) Relatório. Modo separado **Reverter** para decifrar com a chave.
+- **D24 — Saídas:** o original nunca é sobrescrito. O usuário escolhe a pasta de destino e **o nome do arquivo de saída**; sem nome, usa-se o sufixo padrão (ex.: `pacientes_tratado.csv`). Também grava uma **receita** (colunas, técnicas, parâmetros, sal — nunca chave nem dados originais), necessária ao modo Reverter, e um **relatório**.
+- **D25 — Idiomas:** português e inglês. Textos em arquivos separados.
+- **D26 — Tema escuro:** a interface tem modo noturno ("Night Mode").
+- **D29 — Tema na prática:** na primeira abertura segue o tema do Windows; botão para trocar manualmente; escolha salva.
+- **D30 — Idioma inicial:** idioma do Windows (português ou inglês; outros → inglês), com seletor nas configurações. Receita e relatório saem no idioma escolhido.
+- **D27 — Protótipo:** protótipo HTML clicável das 5 telas + modo Reverter, com dados fictícios, aprovado antes do desenvolvimento e depois traduzido para GPUI.
+
+## 5. Infraestrutura
+
+- **D28 — Arquitetura em três partes:** núcleo (biblioteca Rust com todas as técnicas, sem interface), linha de comando (executa a partir de uma receita; serve para container/automação) e app GPUI sobre o mesmo núcleo.
+- **D31 — GPUI mantido:** a preocupação com GPU é pequena (Windows 10/11 têm DirectX 11 em software). Um teste rápido no Windows 10 na fase 0 basta; plano B só se falhar.
+- **D32 — Proteção contra vazamento:** (1) `.gitignore` bloqueia todos os arquivos de dados e o `proposta.md`; só exemplos fictícios em `exemplos/`; (2) o app nunca registra valores de dados em logs, erros ou relatórios — só nomes de colunas e contagens; (3) a chave nunca aparece em logs nem permanece na área de transferência além do necessário.
+- **D33 — Testes da regra de ouro (D3):** testes baseados em propriedades geram milhares de valores com vícios e verificam tipo, comprimento, classe de caractere e pontuação preservados, por técnica. Teste de ida e volta (abrir e salvar sem tratar = idêntico) por formato.
+
+## 6. Plano
+
+- **D34 — Fases:** ver `docs/plano.md`.
+
+## Fatos técnicos levantados
+
+- GPUI no Windows usa DirectX 11; Zed afirma disponibilidade desde o Windows 7, inclusive em VMs. Windows 10 não é declarado oficialmente como testado. Comportamento sem GPU (WARP/RDP) não verificado.
+- Não há abordagem conhecida para rodar app GPUI em container.
+- `gpui-kit` / `gpui-component` (Longbridge): pré-1.0, tabela com rolagem virtual para centenas de milhares de linhas.
+- I/O: `polars` (csv/tsv/parquet), `calamine` (ler xlsx), `rust_xlsxwriter` (escrever xlsx). CSV: ler colunas de PII como texto para não perder zeros à esquerda.
+- FPE: crate `fpe` implementa só FF1; NIST SP 800-38G Rev.1 (2º rascunho, 2025) remove o FF3. FF1 inseguro em domínios pequenos.
