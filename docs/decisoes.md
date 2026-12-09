@@ -74,7 +74,7 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 
 - **D38 — CSV/TSV preservando bytes:** CSV e TSV não passam pelo `polars` (que reserializa o arquivo e quebraria D3). Um leitor próprio guarda a posição de cada campo; a saída copia o original e troca só os campos tratados — aspas, fins de linha, BOM, linhas irregulares e colunas não tratadas ficam idênticos. `polars` continua previsto para Parquet.
 - **D39 — Formatos de receita e relatório:** receita em **TOML**; relatório em **Markdown** (`<saída>.relatorio.md`).
-- **D40 — Delimitador e codificação automáticos:** o delimitador (`,` `;` tab `|`) é detectado na primeira linha; arquivos que não são UTF-8 válido são tratados como **Windows-1252** (padrão do Excel em português) e gravados na mesma codificação.
+- **D40 — Delimitador e codificação automáticos:** o delimitador (`,` `;` tab `|`) é detectado na primeira linha (o cabeçalho); se ela não tem nenhum, o arquivo é lido como **uma coluna só**, sem delimitador — valores como `4520,50` não são divididos (#21); arquivos que não são UTF-8 válido são tratados como **Windows-1252** (padrão do Excel em português) e gravados na mesma codificação.
 
 - **D41 — Toolchain e executável portátil:** Rust fixado em 1.100.1 por projeto (`rust-toolchain.toml`; o GPUI usa APIs estabilizadas nessa versão). Executáveis Windows embutem o runtime do C (`crt-static`), para rodar sem instalar o Visual C++ Redistributable.
 

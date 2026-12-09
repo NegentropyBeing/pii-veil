@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use crate::csv_bruto::{Documento, Troca};
+use crate::csv_bruto::{Documento, SEM_DELIMITADOR, Troca};
 use crate::formato_xlsx::Origem;
 use crate::{Erro, Tipo, formato_parquet, formato_xlsx};
 
@@ -49,7 +49,7 @@ enum Formato {
 pub(crate) struct Arquivo {
     pub abas: Vec<Aba>,
     pub codificacao: &'static str,
-    /// Delimitador do CSV/TSV.
+    /// Delimitador do CSV/TSV (`None` também num texto de uma coluna só).
     pub delimitador: Option<u8>,
     /// XLSX: o que se perde se o arquivo for regravado (D12).
     pub perdas: Vec<String>,
@@ -99,7 +99,7 @@ impl Arquivo {
                 Ok(Arquivo {
                     abas: vec![aba_csv(&doc)],
                     codificacao: doc.codificacao.nome(),
-                    delimitador: Some(doc.delimitador),
+                    delimitador: (doc.delimitador != SEM_DELIMITADOR).then_some(doc.delimitador),
                     perdas: Vec::new(),
                     extensao_saida: None,
                     original: bytes,
