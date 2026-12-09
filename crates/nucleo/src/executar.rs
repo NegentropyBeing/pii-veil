@@ -8,18 +8,19 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use zeroize::Zeroizing;
 
-use crate::Erro;
 use crate::cifra::{self, Mestra};
-use crate::receita::{CifraReceita, ModoChave, NomeTecnica, Receita};
+use crate::receita::{CifraReceita, ConfigColuna, ModoChave, NomeTecnica, Receita};
 use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 use crate::tabela::{Arquivo, Mudanca};
 use crate::tecnicas::{self, Contexto, Resultado};
-use crate::tipos;
+use crate::tipos::{self, Tipo};
+use crate::{Erro, Idioma};
 
 /// Sufixo do nome de saída do Executar quando nenhum nome é informado (D24).
 pub const SUFIXO_PADRAO: &str = "_tratado";
@@ -103,7 +104,40 @@ pub struct Opcoes {
     pub semente: Option<u64>,
     /// Chave ou senha da cifragem reversível.
     pub segredo: Segredo,
+    /// Avisado a cada etapa concluída, para a interface mostrar o andamento.
+    pub progresso: Option<Progresso>,
+    /// Idioma do relatório e da receita gravados (D30).
+    pub idioma: Idioma,
 }
+
+/// Recebe o andamento de uma execução: uma fração de 0,0 (início) a 1,0 (tudo gravado),
+/// sempre crescente. É chamado na mesma thread da execução.
+#[derive(Clone)]
+pub struct Progresso(Arc<dyn Fn(f32) + Send + Sync>);
+
+impl Progresso {
+    pub fn new(aviso: impl Fn(f32) + Send + Sync + 'static) -> Self {
+        Progresso(Arc::new(aviso))
+    }
+
+    fn avisar(&self, feitas: usize, total: usize) {
+        (self.0)((feitas as f32 / total.max(1) as f32).min(1.0));
+    }
+}
+
+impl fmt::Debug for Progresso {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Progresso")
+    }
+}
+
+impl PartialEq for Progresso {
+    fn eq(&self, outro: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &outro.0)
+    }
+}
+
+impl Eq for Progresso {}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Modo {
@@ -132,6 +166,33 @@ pub fn reverter(
     processar(receita, arquivos, opcoes, Modo::Reverter)
 }
 
+/// Simula a técnica de uma coluna sobre alguns valores, em memória, sem gravar nada — o
+/// "antes → depois" da interface. Devolve o valor resultante de cada entrada (`None` =
+/// nulo); valores que a técnica não consegue interpretar ficam como estão.
+///
+/// Os parâmetros são validados como no [`executar`], com o mesmo erro. A cifragem
+/// reversível usa uma chave descartável: o resultado mostra a forma, não o valor que a
+/// execução real vai produzir.
+pub fn simular(
+    coluna: &ConfigColuna,
+    tipo: Tipo,
+    valores: &[Option<String>],
+) -> Result<Vec<Option<String>>, Erro> {
+    let mut rng: StdRng = rand::make_rng();
+    let mestra = Mestra::aleatoria(&mut rng);
+    let mut ctx = Contexto::new(rng, Some(mestra), false);
+    // Sem delimitador: na simulação o símbolo de redação não é conferido contra ele.
+    let resultados = tecnicas::transformar(coluna, tipo, 0, valores, &mut ctx)?;
+    Ok(valores
+        .iter()
+        .zip(resultados)
+        .map(|(antes, r)| match r {
+            Resultado::Manter => antes.clone(),
+            Resultado::Trocar(depois) => depois,
+        })
+        .collect())
+}
+
 fn processar(
     receita: &Receita,
     arquivos: &[ArquivoEntrada],
@@ -141,6 +202,16 @@ fn processar(
     if arquivos.is_empty() {
         return Err(Erro::SemArquivos);
     }
+    // Etapas: ler, transformar e gravar cada arquivo; por fim, relatório e receita.
+    let total = 3 * arquivos.len() + 1;
+    let mut feitas = 0;
+    let mut avancar = |n: usize| {
+        feitas += n;
+        if let Some(p) = &opcoes.progresso {
+            p.avisar(feitas, total);
+        }
+    };
+    avancar(0);
     let mut rng = match opcoes.semente {
         Some(semente) => StdRng::seed_from_u64(semente),
         None => rand::make_rng(),
@@ -148,10 +219,11 @@ fn processar(
     // A chave é conferida antes de qualquer leitura ou gravação.
     let chave = resolver_chave(receita, &opcoes.segredo, modo, &mut rng)?;
 
-    let lidos: Vec<Arquivo> = arquivos
-        .iter()
-        .map(|a| Arquivo::ler(&a.caminho))
-        .collect::<Result<_, _>>()?;
+    let mut lidos = Vec::with_capacity(arquivos.len());
+    for a in arquivos {
+        lidos.push(Arquivo::ler(&a.caminho)?);
+        avancar(1);
+    }
     if modo == Modo::Tratar {
         for coluna in &receita.colunas {
             let existe = lidos
@@ -201,10 +273,12 @@ fn processar(
             &mut ctx,
             modo,
         )?);
+        avancar(1);
     }
 
     for (bytes, info) in &preparados {
         std::fs::write(&info.saida, bytes).map_err(|e| Erro::io(&info.saida, e))?;
+        avancar(1);
     }
     let relatorio = Relatorio {
         arquivos: preparados.into_iter().map(|(_, info)| info).collect(),
@@ -212,16 +286,19 @@ fn processar(
         receita: caminho_receita,
         chave_gerada: chave.gerada,
         reversao: modo == Modo::Reverter,
+        idioma: opcoes.idioma,
     };
     std::fs::write(&relatorio.caminho, relatorio.markdown())
         .map_err(|e| Erro::io(&relatorio.caminho, e))?;
     if let Some(caminho) = &relatorio.receita {
         let usada = Receita {
+            idioma: Some(opcoes.idioma),
             cifra: chave.cifra,
             ..receita.clone()
         };
         std::fs::write(caminho, usada.para_toml()).map_err(|e| Erro::io(caminho, e))?;
     }
+    avancar(1);
     Ok(relatorio)
 }
 

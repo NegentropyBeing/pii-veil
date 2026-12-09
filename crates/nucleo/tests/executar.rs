@@ -449,3 +449,100 @@ fn delimitador_no_cabecalho_continua_detectado() {
         );
     }
 }
+
+// ---------------------------------------------------------------- progresso
+
+#[test]
+fn executar_informa_o_progresso_do_inicio_ao_fim() {
+    use std::sync::{Arc, Mutex};
+
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "a.csv", b"nome,x\nAna,1\nBia,2\n");
+    let b = escrever(dir.path(), "b.csv", b"nome\nCaio\n");
+    let fracoes = Arc::new(Mutex::new(Vec::new()));
+    let registro = fracoes.clone();
+    let opcoes = Opcoes {
+        progresso: Some(pii_veil_nucleo::Progresso::new(move |f| {
+            registro.lock().unwrap().push(f)
+        })),
+        ..Opcoes::default()
+    };
+    executar(
+        &receita(&redigir(&["nome"])),
+        &[ArquivoEntrada::new(&a), ArquivoEntrada::new(&b)],
+        &opcoes,
+    )
+    .unwrap();
+
+    let fracoes = fracoes.lock().unwrap();
+    assert!(
+        fracoes.len() >= 4,
+        "uma etapa por arquivo, ao menos: {fracoes:?}"
+    );
+    assert_eq!(fracoes.first(), Some(&0.0));
+    assert_eq!(fracoes.last(), Some(&1.0));
+    assert!(
+        fracoes.windows(2).all(|p| p[0] <= p[1]),
+        "só avança: {fracoes:?}"
+    );
+}
+
+// ---------------------------------------------------------------- idioma (D30)
+
+#[test]
+fn relatorio_e_receita_saem_no_idioma_escolhido() {
+    use pii_veil_nucleo::Idioma;
+
+    let dir = TempDir::new().unwrap();
+    let p = escrever(dir.path(), "d.csv", b"nome,idade\nAna,30\n,41\n");
+    let opcoes = Opcoes {
+        idioma: Idioma::En,
+        ..Opcoes::default()
+    };
+    let rel = executar(
+        &receita(&format!(
+            "{}[[colunas]]\nnome = \"idade\"\ntecnica = \"redacao\"\nsubstituir_por = \"nulo\"\n",
+            redigir(&["nome"])
+        )),
+        &[ArquivoEntrada::new(&p)],
+        &opcoes,
+    )
+    .unwrap();
+
+    let md = fs::read_to_string(&rel.caminho).unwrap();
+    assert_eq!(md, rel.markdown());
+    for esperado in [
+        "# pii-veil report",
+        "| Column | Type | Technique | Values treated | Nulls kept | Skipped |",
+        "| nome | text | redaction | 1 | 1 | 0 |",
+        "| idade | integer | redaction | 2 | 0 | 0 |",
+        "Encoding: UTF-8",
+        "comma",
+    ] {
+        assert!(md.contains(esperado), "falta {esperado:?}:\n{md}");
+    }
+    for portugues in ["Relatório", "Coluna", "redação", "texto", "vírgula"] {
+        assert!(!md.contains(portugues), "sobrou {portugues:?}:\n{md}");
+    }
+
+    let caminho_receita = rel.receita.as_ref().unwrap();
+    let texto = fs::read_to_string(caminho_receita).unwrap();
+    assert!(texto.starts_with("# pii-veil recipe"), "{texto}");
+    assert!(texto.contains("idioma = \"en\""), "{texto}");
+    let lida = Receita::carregar(caminho_receita).unwrap();
+    assert_eq!(lida.idioma, Some(Idioma::En));
+    assert_eq!(lida.colunas.len(), 2);
+
+    // O padrão continua português.
+    let p2 = escrever(dir.path(), "e.csv", b"nome\nAna\n");
+    let rel = executar(
+        &receita(&redigir(&["nome"])),
+        &[ArquivoEntrada::new(&p2)],
+        &Opcoes::default(),
+    )
+    .unwrap();
+    assert!(rel.markdown().starts_with("# Relatório do pii-veil"));
+    let texto = fs::read_to_string(rel.receita.unwrap()).unwrap();
+    assert!(texto.starts_with("# Receita do pii-veil"), "{texto}");
+    assert!(texto.contains("idioma = \"pt\""), "{texto}");
+}
