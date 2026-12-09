@@ -1,0 +1,68 @@
+# Texts of the documents written by the core (report, recipe header, spreadsheet
+# losses) in English (D25, D30). The same keys exist in pt.toml.
+# {name} markers are filled in by the core. They never contain data values (D32).
+
+# Techniques
+tecnica_redacao = "redaction"
+tecnica_embaralhamento = "row shuffle"
+tecnica_ruido = "noise injection"
+tecnica_temperar = "tempering"
+tecnica_substituicao = "rule-based substitution"
+tecnica_cifra_reversivel = "reversible encryption"
+tecnica_cifra_irreversivel = "irreversible encryption"
+
+# Column types
+tipo_texto = "text"
+tipo_inteiro = "integer"
+tipo_decimal = "decimal"
+tipo_data = "date"
+
+# Delimiters
+delimitador_nenhum = "none"
+delimitador_virgula = "comma (`,`)"
+delimitador_ponto_e_virgula = "semicolon (`;`)"
+delimitador_tabulacao = "tab"
+delimitador_barra_vertical = "vertical bar (`|`)"
+delimitador_outro = "other"
+
+# What is lost when a spreadsheet is rewritten (D12, D48, D49)
+perda_muda_formato = "the format changes from {de} to .xlsx ({de} cannot be written)"
+perda_formulas = "formulas ({n}), saved as the computed value"
+perda_formatos_de_numero = "number formats (dates kept, with the default format)"
+perda_cores_fontes_bordas = "colours, fonts and borders"
+perda_graficos_imagens_comentarios_se_houver = "charts, images and comments, if any"
+perda_formatacao_validacao_mescladas_se_houver = "conditional formatting, data validation and merged cells, if any"
+perda_graficos = "charts"
+perda_imagens = "images"
+perda_comentarios = "comments"
+perda_tabelas_do_excel = "Excel tables (filters and table styles)"
+perda_tabelas_dinamicas = "pivot tables"
+perda_formatacao_condicional = "conditional formatting"
+perda_validacao_de_dados = "data validation"
+perda_celulas_mescladas = "merged cells"
+perda_hiperlinks = "hyperlinks"
+perda_macros = "macros (VBA)"
+perda_nomes_definidos = "defined names"
+perda_larguras_alturas_paineis = "column widths, row heights and frozen panes"
+
+# Report
+relatorio_titulo = "# pii-veil report"
+relatorio_titulo_reversao = "# pii-veil revert report"
+relatorio_aviso = "This report contains no data values — only file names, column names and counts."
+relatorio_resumo = "Encoding: {codificacao} · Delimiter: {delimitador} · Records: {registros}"
+relatorio_nenhuma_coluna = "No column treated: the output file is identical to the original."
+relatorio_cabecalho = "| Column | Type | Technique | Values treated | Nulls kept | Skipped |"
+relatorio_curtos_redigidos = "In column `{coluna}`, {n} short value(s) (fewer than 1 million possibilities) were **redacted**: they cannot be reverted."
+relatorio_curtos_cifrados = "In column `{coluna}`, {n} short value(s) (fewer than 1 million possibilities) were encrypted with **weak protection**."
+relatorio_colisoes = "Warning: in column `{coluna}`, {n} distinct value(s) received a substitute already used by another — distinct-value counts may drop."
+relatorio_ignorados = "Skipped: values that could not be read as the column type and were left as they were."
+relatorio_perdas = "Losses from rewriting the .xlsx:"
+relatorio_nao_recuperaveis = "Columns that cannot be recovered (irreversible techniques), left as they were: {colunas}."
+relatorio_ausentes = "Recipe columns missing from this file: {colunas}."
+
+# Commented recipe header (D51)
+receita_cabecalho = """
+# pii-veil recipe: reusable configuration of a treatment.
+# It holds no key, passphrase or data values. It is required to revert.
+# Keys and values are fixed identifiers (in Portuguese), valid in any language.
+"""

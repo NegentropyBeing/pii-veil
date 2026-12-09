@@ -10,13 +10,3 @@ pub enum Idioma {
     Pt,
     En,
 }
-
-impl Idioma {
-    /// Escolhe entre o texto em português e o em inglês.
-    pub(crate) fn escolher<T>(self, pt: T, en: T) -> T {
-        match self {
-            Idioma::Pt => pt,
-            Idioma::En => en,
-        }
-    }
-}

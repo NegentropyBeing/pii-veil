@@ -28,6 +28,7 @@ mod relatorio;
 mod substituicao;
 mod tabela;
 mod tecnicas;
+mod textos;
 mod tipos;
 
 pub use erro::{Erro, ProblemaReceita};

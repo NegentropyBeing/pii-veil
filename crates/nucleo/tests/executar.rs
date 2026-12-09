@@ -439,6 +439,25 @@ fn receita_ida_e_volta_em_toml() {
     assert_eq!(Receita::de_toml(&r.para_toml()).unwrap(), r);
 }
 
+#[test]
+fn identificadores_de_tecnica_e_tipo_sao_os_da_receita() {
+    use pii_veil_nucleo::NomeTecnica;
+
+    // A interface monta as chaves dos seus textos com estes identificadores: são os
+    // mesmos valores fixos que a receita usa.
+    for tecnica in NomeTecnica::TODAS {
+        for tipo in [Tipo::Texto, Tipo::Inteiro, Tipo::Decimal, Tipo::Data] {
+            let r = receita(&format!(
+                "[[colunas]]\nnome = \"c\"\ntecnica = \"{}\"\ntipo = \"{}\"\n",
+                tecnica.identificador(),
+                tipo.identificador()
+            ));
+            assert_eq!(r.colunas[0].tecnica, tecnica);
+            assert_eq!(r.colunas[0].tipo, Some(tipo));
+        }
+    }
+}
+
 // ---------------------------------------------------------------- uma coluna só (#21)
 
 #[test]

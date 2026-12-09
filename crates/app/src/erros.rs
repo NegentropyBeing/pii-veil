@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::{App, SharedString};
-use pii_veil_nucleo::{Erro, ProblemaReceita, Tipo};
+use pii_veil_nucleo::{Erro, Perda, ProblemaReceita, Tipo};
 
 use crate::textos::{t, tf};
 
@@ -19,14 +19,20 @@ fn nome(p: &Path) -> String {
 }
 
 pub fn nome_tipo(cx: &App, tipo: Tipo) -> SharedString {
-    t(
+    t(cx, &format!("tipo_{}", tipo.identificador()))
+}
+
+/// Um item do inventário de perdas de uma planilha, pelos textos da interface (D25).
+pub fn perda(cx: &App, perda: Perda) -> SharedString {
+    let (de, n) = match perda {
+        Perda::MudaFormato { de } => (de, 0),
+        Perda::Formulas(n) => ("", n),
+        _ => ("", 0),
+    };
+    tf(
         cx,
-        match tipo {
-            Tipo::Texto => "tipo_texto",
-            Tipo::Inteiro => "tipo_inteiro",
-            Tipo::Decimal => "tipo_decimal",
-            Tipo::Data => "tipo_data",
-        },
+        &format!("perda_{}", perda.identificador()),
+        &[("de", de), ("n", &n.to_string())],
     )
 }
 

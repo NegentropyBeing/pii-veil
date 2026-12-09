@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::executar::ChaveGerada;
-use crate::{Idioma, NomeTecnica, Perda, Tipo};
+use crate::{Idioma, NomeTecnica, Perda, Tipo, textos};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relatorio {
@@ -75,43 +75,15 @@ fn celula(texto: &str) -> String {
 }
 
 fn delimitador(c: Option<char>, i: Idioma) -> &'static str {
-    let Some(c) = c else {
-        return i.escolher("nenhum", "none");
+    let chave = match c {
+        None => "delimitador_nenhum",
+        Some(',') => "delimitador_virgula",
+        Some(';') => "delimitador_ponto_e_virgula",
+        Some('\t') => "delimitador_tabulacao",
+        Some('|') => "delimitador_barra_vertical",
+        Some(_) => "delimitador_outro",
     };
-    match c {
-        ',' => i.escolher("vírgula (`,`)", "comma (`,`)"),
-        ';' => i.escolher("ponto e vírgula (`;`)", "semicolon (`;`)"),
-        '\t' => i.escolher("tabulação", "tab"),
-        '|' => i.escolher("barra vertical (`|`)", "vertical bar (`|`)"),
-        _ => i.escolher("outro", "other"),
-    }
-}
-
-fn tipo(t: Tipo, i: Idioma) -> &'static str {
-    match i {
-        Idioma::Pt => t.nome(),
-        Idioma::En => match t {
-            Tipo::Texto => "text",
-            Tipo::Inteiro => "integer",
-            Tipo::Decimal => "decimal",
-            Tipo::Data => "date",
-        },
-    }
-}
-
-fn tecnica(t: NomeTecnica, i: Idioma) -> &'static str {
-    match i {
-        Idioma::Pt => t.nome(),
-        Idioma::En => match t {
-            NomeTecnica::Redacao => "redaction",
-            NomeTecnica::Embaralhamento => "row shuffle",
-            NomeTecnica::Ruido => "noise injection",
-            NomeTecnica::Temperar => "tempering",
-            NomeTecnica::Substituicao => "rule-based substitution",
-            NomeTecnica::CifraReversivel => "reversible encryption",
-            NomeTecnica::CifraIrreversivel => "irreversible encryption",
-        },
-    }
+    textos::texto(i, chave)
 }
 
 fn lista(nomes: &[String]) -> String {
@@ -127,22 +99,16 @@ impl Relatorio {
     /// nem a chave.
     pub fn markdown(&self) -> String {
         let i = self.idioma;
+        let t = |chave: &str| textos::texto(i, chave);
+        let tc = |chave: &str, valores: &[(&str, &str)]| textos::texto_com(i, chave, valores);
         let mut md = String::new();
-        let titulo = match (self.reversao, i) {
-            (true, Idioma::Pt) => "# Relatório de reversão do pii-veil",
-            (false, Idioma::Pt) => "# Relatório do pii-veil",
-            (true, Idioma::En) => "# pii-veil revert report",
-            (false, Idioma::En) => "# pii-veil report",
+        let titulo = if self.reversao {
+            t("relatorio_titulo_reversao")
+        } else {
+            t("relatorio_titulo")
         };
         let _ = writeln!(md, "{titulo}\n");
-        let _ = writeln!(
-            md,
-            "> {}\n",
-            i.escolher(
-                "Este relatório não contém valores dos dados — apenas nomes de arquivos, nomes de colunas e contagens.",
-                "This report contains no data values — only file names, column names and counts."
-            )
-        );
+        let _ = writeln!(md, "> {}\n", t("relatorio_aviso"));
         for a in &self.arquivos {
             let _ = writeln!(
                 md,
@@ -150,34 +116,19 @@ impl Relatorio {
                 nome_arquivo(&a.entrada),
                 nome_arquivo(&a.saida)
             );
-            let _ = writeln!(
-                md,
-                "- {} {} · {} {} · {} {}\n",
-                i.escolher("Codificação:", "Encoding:"),
-                a.codificacao,
-                i.escolher("Delimitador:", "Delimiter:"),
-                delimitador(a.delimitador, i),
-                i.escolher("Registros:", "Records:"),
-                a.registros
+            let resumo = tc(
+                "relatorio_resumo",
+                &[
+                    ("codificacao", a.codificacao),
+                    ("delimitador", delimitador(a.delimitador, i)),
+                    ("registros", &a.registros.to_string()),
+                ],
             );
+            let _ = writeln!(md, "- {resumo}\n");
             if a.colunas.is_empty() {
-                let _ = writeln!(
-                    md,
-                    "{}\n",
-                    i.escolher(
-                        "Nenhuma coluna tratada: o arquivo de saída é idêntico ao original.",
-                        "No column treated: the output file is identical to the original."
-                    )
-                );
+                let _ = writeln!(md, "{}\n", t("relatorio_nenhuma_coluna"));
             } else {
-                let _ = writeln!(
-                    md,
-                    "{}",
-                    i.escolher(
-                        "| Coluna | Tipo | Técnica | Valores tratados | Nulos mantidos | Ignorados |",
-                        "| Column | Type | Technique | Values treated | Nulls kept | Skipped |"
-                    )
-                );
+                let _ = writeln!(md, "{}", t("relatorio_cabecalho"));
                 let _ = writeln!(md, "|---|---|---|---:|---:|---:|");
                 for c in &a.colunas {
                     let _ = writeln!(
@@ -187,8 +138,8 @@ impl Relatorio {
                             Some(aba) => format!("{aba} › {}", c.nome),
                             None => c.nome.clone(),
                         }),
-                        tipo(c.tipo, i),
-                        tecnica(c.tecnica, i),
+                        c.tipo.nome_em(i),
+                        c.tecnica.nome_em(i),
                         c.tratados,
                         c.nulos,
                         c.ignorados
@@ -196,78 +147,41 @@ impl Relatorio {
                 }
                 let _ = writeln!(md);
                 for c in a.colunas.iter().filter(|c| c.curtos > 0) {
-                    let (nome, n) = (&c.nome, c.curtos);
-                    let texto = match (c.curtos_redigidos, i) {
-                        (true, Idioma::Pt) => format!(
-                            "Na coluna `{nome}`, {n} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram **redigidos**: não poderão ser revertidos."
-                        ),
-                        (false, Idioma::Pt) => format!(
-                            "Na coluna `{nome}`, {n} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram cifrados com **proteção fraca**."
-                        ),
-                        (true, Idioma::En) => format!(
-                            "In column `{nome}`, {n} short value(s) (fewer than 1 million possibilities) were **redacted**: they cannot be reverted."
-                        ),
-                        (false, Idioma::En) => format!(
-                            "In column `{nome}`, {n} short value(s) (fewer than 1 million possibilities) were encrypted with **weak protection**."
-                        ),
+                    let chave = if c.curtos_redigidos {
+                        "relatorio_curtos_redigidos"
+                    } else {
+                        "relatorio_curtos_cifrados"
                     };
+                    let texto = tc(chave, &[("coluna", &c.nome), ("n", &c.curtos.to_string())]);
                     let _ = writeln!(md, "{texto}\n");
                 }
                 for c in a.colunas.iter().filter(|c| c.colisoes > 0) {
-                    let (nome, n) = (&c.nome, c.colisoes);
-                    let texto = i.escolher(
-                        format!(
-                            "Atenção: na coluna `{nome}`, {n} valor(es) distinto(s) receberam um substituto já usado por outro — contagens de valores distintos podem diminuir."
-                        ),
-                        format!(
-                            "Warning: in column `{nome}`, {n} distinct value(s) received a substitute already used by another — distinct-value counts may drop."
-                        ),
+                    let texto = tc(
+                        "relatorio_colisoes",
+                        &[("coluna", &c.nome), ("n", &c.colisoes.to_string())],
                     );
                     let _ = writeln!(md, "{texto}\n");
                 }
                 if a.colunas.iter().any(|c| c.ignorados > 0) {
-                    let _ = writeln!(
-                        md,
-                        "{}\n",
-                        i.escolher(
-                            "Ignorados: valores que não puderam ser interpretados no tipo da coluna e ficaram como estavam.",
-                            "Skipped: values that could not be read as the column type and were left as they were."
-                        )
-                    );
+                    let _ = writeln!(md, "{}\n", t("relatorio_ignorados"));
                 }
             }
             if !a.perdas.is_empty() {
-                let _ = writeln!(
-                    md,
-                    "{}\n",
-                    i.escolher(
-                        "Perdas ao regravar o .xlsx:",
-                        "Losses from rewriting the .xlsx:"
-                    )
-                );
+                let _ = writeln!(md, "{}\n", t("relatorio_perdas"));
                 for p in &a.perdas {
-                    let _ = writeln!(md, "- {}", Perda::texto(*p, i));
+                    let _ = writeln!(md, "- {}", p.texto(i));
                 }
                 let _ = writeln!(md);
             }
             if !a.nao_recuperaveis.is_empty() {
-                let nomes = lista(&a.nao_recuperaveis);
-                let texto = i.escolher(
-                    format!(
-                        "Colunas não recuperáveis (técnicas irreversíveis), mantidas como estavam: {nomes}."
-                    ),
-                    format!(
-                        "Columns that cannot be recovered (irreversible techniques), left as they were: {nomes}."
-                    ),
+                let texto = tc(
+                    "relatorio_nao_recuperaveis",
+                    &[("colunas", &lista(&a.nao_recuperaveis))],
                 );
                 let _ = writeln!(md, "{texto}\n");
             }
             if !a.ausentes.is_empty() {
-                let nomes = lista(&a.ausentes);
-                let texto = i.escolher(
-                    format!("Colunas da receita ausentes neste arquivo: {nomes}."),
-                    format!("Recipe columns missing from this file: {nomes}."),
-                );
+                let texto = tc("relatorio_ausentes", &[("colunas", &lista(&a.ausentes))]);
                 let _ = writeln!(md, "{texto}\n");
             }
         }

@@ -70,23 +70,11 @@ pub fn padrao(coluna: &Coluna) -> NomeTecnica {
 }
 
 pub fn nome(cx: &App, tecnica: NomeTecnica) -> SharedString {
-    t(cx, &format!("tec_{}", chave(tecnica)))
+    t(cx, &format!("tec_{}", tecnica.identificador()))
 }
 
 pub fn dica(cx: &App, tecnica: NomeTecnica) -> SharedString {
-    t(cx, &format!("dica_{}", chave(tecnica)))
-}
-
-fn chave(tecnica: NomeTecnica) -> &'static str {
-    match tecnica {
-        NomeTecnica::Redacao => "redacao",
-        NomeTecnica::Embaralhamento => "embaralhamento",
-        NomeTecnica::Ruido => "ruido",
-        NomeTecnica::Temperar => "temperar",
-        NomeTecnica::Substituicao => "substituicao",
-        NomeTecnica::CifraReversivel => "cifra_reversivel",
-        NomeTecnica::CifraIrreversivel => "cifra_irreversivel",
-    }
+    t(cx, &format!("dica_{}", tecnica.identificador()))
 }
 
 /// Uma configuração só com nome e técnica; os parâmetros ficam nos padrões do núcleo.

@@ -9,9 +9,10 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use pii_veil_nucleo::Perda;
 
+use crate::erros;
 use crate::janela::{ArquivoAberto, Janela};
 use crate::paleta::paleta;
-use crate::textos::{idioma, numero, t, tamanho};
+use crate::textos::{numero, t, tamanho};
 use crate::ui::{self, Nivel};
 
 /// Rótulo do formato no ícone do arquivo (CSV, XLSX…).
@@ -141,7 +142,6 @@ impl Janela {
             }
         }
         if !perdas.is_empty() {
-            let i = idioma(cx);
             let ciente = self.xlsx_ciente;
             cartao = cartao.child(
                 ui::aviso(p, Nivel::Aviso)
@@ -157,9 +157,11 @@ impl Janela {
                             .child(ui::dica("dica-xlsx", t(cx, "dica_xlsx"), cx)),
                     )
                     .child(
-                        v_flex()
-                            .pl(px(16.))
-                            .children(perdas.iter().map(|perda| format!("•  {}", perda.texto(i)))),
+                        v_flex().pl(px(16.)).children(
+                            perdas
+                                .iter()
+                                .map(|p| format!("•  {}", erros::perda(cx, *p))),
+                        ),
                     )
                     .child(ui::pequeno(p, t(cx, "xlsx_mantem")))
                     .child(

@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Erro, Idioma, ProblemaReceita, Tipo};
+use crate::{Erro, Idioma, ProblemaReceita, Tipo, textos};
 
 /// Versão atual do formato da receita.
 pub const VERSAO_RECEITA: u32 = 1;
@@ -270,16 +270,28 @@ impl NomeTecnica {
         }
     }
 
-    pub fn nome(self) -> &'static str {
+    /// O identificador fixo da técnica na receita (`tecnica = "redacao"`), também usado
+    /// como chave dos textos de cada idioma.
+    pub fn identificador(self) -> &'static str {
         match self {
-            NomeTecnica::Redacao => "redação",
-            NomeTecnica::Embaralhamento => "embaralhamento entre linhas",
-            NomeTecnica::Ruido => "injeção de ruído",
+            NomeTecnica::Redacao => "redacao",
+            NomeTecnica::Embaralhamento => "embaralhamento",
+            NomeTecnica::Ruido => "ruido",
             NomeTecnica::Temperar => "temperar",
-            NomeTecnica::Substituicao => "substituição por lógicas",
-            NomeTecnica::CifraReversivel => "cifragem reversível",
-            NomeTecnica::CifraIrreversivel => "cifragem irreversível",
+            NomeTecnica::Substituicao => "substituicao",
+            NomeTecnica::CifraReversivel => "cifra_reversivel",
+            NomeTecnica::CifraIrreversivel => "cifra_irreversivel",
         }
+    }
+
+    /// O nome da técnica no idioma, como no relatório.
+    pub fn nome_em(self, idioma: Idioma) -> &'static str {
+        textos::texto(idioma, &format!("tecnica_{}", self.identificador()))
+    }
+
+    /// O nome da técnica em português (mensagens de erro).
+    pub fn nome(self) -> &'static str {
+        self.nome_em(Idioma::Pt)
     }
 }
 
@@ -364,16 +376,9 @@ impl Receita {
     /// O TOML da receita, com um cabeçalho comentado no idioma da receita (padrão:
     /// português).
     pub fn para_toml(&self) -> String {
-        let cabecalho = self.idioma.unwrap_or_default().escolher(
-            "# Receita do pii-veil: configuração reutilizável de um tratamento.\n\
-             # Não contém chave, senha nem valores dos dados. É necessária para reverter.\n\
-             # Chaves e valores são identificadores fixos, válidos em qualquer idioma.\n\n",
-            "# pii-veil recipe: reusable configuration of a treatment.\n\
-             # It holds no key, passphrase or data values. It is required to revert.\n\
-             # Keys and values are fixed identifiers (in Portuguese), valid in any language.\n\n",
-        );
+        let cabecalho = textos::texto(self.idioma.unwrap_or_default(), "receita_cabecalho");
         let corpo = toml::to_string_pretty(self).expect("a receita sempre é serializável");
-        format!("{cabecalho}{corpo}")
+        format!("{cabecalho}\n{corpo}")
     }
 }
 
