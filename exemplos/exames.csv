@@ -1,0 +1,5 @@
+matricula;cpf_paciente;data_exame;tipo_exame;resultado;medico
+4829173K;123.456.789-09;2024-02-10;Hemograma;13,2;Dr. Paulo Mendes
+1938475B;98765432100;2024-02-11;Glicemia;98;Dra. Carla Nunes
+5573910A;111.222.333-4;2024-02-11;Colesterol;187;Dr. Paulo Mendes
+0028461C;321.654.987-00;2024-02-12;Hemograma;14,1;dra. helena souza

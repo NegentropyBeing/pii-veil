@@ -1,0 +1,30 @@
+# Receita de exemplo: substituição por lógicas (D6, D13–D15, D37). Uso:
+#   pii-veil executar --receita exemplos/receita-substituicao.toml \
+#     exemplos/pacientes.csv exemplos/exames.csv
+#
+# Colunas com o mesmo substituto ficam ligadas: o CPF de pacientes.csv e o de
+# exames.csv viram o mesmo substituto, e os nomes também.
+versao = 1
+
+[[colunas]]
+nome = "nome"
+tecnica = "substituicao"
+substituto = "nome"
+
+[[colunas]]
+nome = "medico"
+tecnica = "substituicao"
+substituto = "nome"
+grupo = "medicos"          # grupo próprio: médicos não se misturam com pacientes
+
+[[colunas]]
+nome = "cpf"
+tecnica = "substituicao"
+substituto = "cpf"
+tipo = "texto"
+
+[[colunas]]
+nome = "cpf_paciente"
+tecnica = "substituicao"
+substituto = "cpf"
+tipo = "texto"

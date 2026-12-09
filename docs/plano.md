@@ -104,4 +104,4 @@ As fases 0 e 1 podem andar em paralelo. A partir da fase 3 o núcleo já é util
 
 ## Pontos a definir durante a execução
 
-- Fonte e licença das listas de nomes e sobrenomes (D14).
+Nenhum no momento (os últimos foram resolvidos em D39 e D42).
