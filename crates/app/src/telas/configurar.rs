@@ -77,10 +77,35 @@ impl Janela {
                     .map(|o| o.nome())
                     .collect();
                 let c = &self.colunas[&nome];
-                cartao = cartao.child(self.render_bloco(&nome, c, &outros, cx));
+                let ligadas = self.ligadas(&nome, cx);
+                cartao = cartao.child(self.render_bloco(&nome, c, &outros, &ligadas, cx));
             }
         }
         cartao.child(ui::pequeno(p, t(cx, "configurar_outras")).mt(px(12.)))
+    }
+
+    /// As outras colunas marcadas ligadas a esta (D37), como "arquivo › coluna".
+    fn ligadas(&self, nome: &str, cx: &App) -> Vec<String> {
+        let chave_de = |n: &str| {
+            let c = self.colunas.get(n).filter(|c| c.marcada)?;
+            tecnicas::ligacao(&c.painel.config(&c.contexto(n), cx))
+        };
+        let Some(chave) = chave_de(nome) else {
+            return Vec::new();
+        };
+        self.nomes_em_ordem()
+            .into_iter()
+            .filter(|n| n != nome && chave_de(n).as_ref() == Some(&chave))
+            .map(|n| {
+                let arquivo = self
+                    .arquivos
+                    .iter()
+                    .find(|a| a.inspecao.colunas.iter().any(|c| c.nome == n))
+                    .map(|a| a.nome())
+                    .unwrap_or_default();
+                format!("{arquivo} › {n}")
+            })
+            .collect()
     }
 
     fn render_bloco(
@@ -88,6 +113,7 @@ impl Janela {
         nome: &str,
         c: &Coluna,
         outros: &[String],
+        ligadas: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = paleta(cx);
@@ -141,7 +167,7 @@ impl Janela {
             .bg(p.superficie)
             .child(resumo);
         if c.aberta {
-            bloco = bloco.child(self.render_corpo(nome, c, outros, cx));
+            bloco = bloco.child(self.render_corpo(nome, c, outros, ligadas, cx));
         }
         bloco
     }
@@ -151,10 +177,14 @@ impl Janela {
         nome: &str,
         c: &Coluna,
         outros: &[String],
+        ligadas: &[String],
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let p = paleta(cx);
-        let ctx = c.contexto(nome);
+        let ctx = tecnicas::Coluna {
+            ligadas,
+            ..c.contexto(nome)
+        };
         let tecnica = c.painel.tecnica();
         let janela = cx.entity().downgrade();
 

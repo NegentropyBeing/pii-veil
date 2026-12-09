@@ -390,6 +390,11 @@ fn ruido(
             return Err(nao_aplicavel("maximo"));
         }
     }
+    for (limite, parametro) in [(cfg.minimo, "minimo"), (cfg.maximo, "maximo")] {
+        if limite.is_some_and(|v| !v.is_finite()) {
+            return Err(invalido(cfg, parametro, "deve ser um número"));
+        }
+    }
     if let (Some(min), Some(max)) = (cfg.minimo, cfg.maximo)
         && min > max
     {
