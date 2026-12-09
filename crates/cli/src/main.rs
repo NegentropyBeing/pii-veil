@@ -218,6 +218,9 @@ fn formatar_inspecao(inspecao: &Inspecao) -> String {
         let formato = match a.delimitador {
             Some('\t') => format!("{}, delimitador tab", a.codificacao),
             Some(c) => format!("{}, delimitador '{c}'", a.codificacao),
+            None if matches!(a.codificacao, "UTF-8" | "Windows-1252") => {
+                format!("{}, uma coluna (sem delimitador)", a.codificacao)
+            }
             None => a.codificacao.to_string(),
         };
         saida.push_str(&format!(

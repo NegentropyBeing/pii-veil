@@ -73,7 +73,9 @@ fn celula(texto: &str) -> String {
 }
 
 fn delimitador(c: Option<char>) -> &'static str {
-    let Some(c) = c else { return "—" };
+    let Some(c) = c else {
+        return "nenhum";
+    };
     match c {
         ',' => "vírgula (`,`)",
         ';' => "ponto e vírgula (`;`)",

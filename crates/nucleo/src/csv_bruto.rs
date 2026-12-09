@@ -35,6 +35,7 @@ pub(crate) struct Campo {
 pub(crate) struct Documento {
     pub bytes: Vec<u8>,
     pub codificacao: Codificacao,
+    /// Delimitador de campos, ou [`SEM_DELIMITADOR`] (uma coluna só).
     pub delimitador: u8,
     /// Registros na ordem do arquivo; o primeiro é o cabeçalho.
     pub registros: Vec<Vec<Campo>>,
@@ -115,9 +116,12 @@ impl Documento {
             }
         };
         let precisa_aspas = original.entre_aspas
-            || bytes
-                .iter()
-                .any(|&b| b == self.delimitador || b == b'"' || b == b'\n' || b == b'\r');
+            || bytes.iter().any(|&b| {
+                (self.delimitador != SEM_DELIMITADOR && b == self.delimitador)
+                    || b == b'"'
+                    || b == b'\n'
+                    || b == b'\r'
+            });
         if !precisa_aspas {
             return Some(bytes);
         }
@@ -149,7 +153,12 @@ impl Documento {
     }
 }
 
-/// Escolhe, entre `, ; \t |`, o que mais aparece fora de aspas na primeira linha.
+/// Sem delimitador: arquivo de uma coluna só.
+pub(crate) const SEM_DELIMITADOR: u8 = 0;
+
+/// Escolhe, entre `, ; \t |`, o que mais aparece fora de aspas na primeira linha (o
+/// cabeçalho). Se nenhum aparece, o arquivo tem uma coluna só: valores como `4520,50`
+/// não são divididos (#21).
 fn detectar_delimitador(bytes: &[u8]) -> u8 {
     let mut contagem = [0usize; CANDIDATOS.len()];
     let mut em_aspas = false;
@@ -170,7 +179,11 @@ fn detectar_delimitador(bytes: &[u8]) -> u8 {
         .enumerate()
         .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0)))
         .expect("há candidatos");
-    if max == 0 { b',' } else { CANDIDATOS[i] }
+    if max == 0 {
+        SEM_DELIMITADOR
+    } else {
+        CANDIDATOS[i]
+    }
 }
 
 /// Separa registros e campos. Tolerante a vícios: aspas no meio de um campo sem aspas
@@ -182,7 +195,7 @@ fn analisar(bytes: &[u8], inicio: usize, delim: u8) -> Vec<Vec<Campo>> {
     if inicio >= n {
         return registros;
     }
-    let fim_de_campo = |b: u8| b == delim || b == b'\n' || b == b'\r';
+    let fim_de_campo = |b: u8| (delim != SEM_DELIMITADOR && b == delim) || b == b'\n' || b == b'\r';
     let mut registro = Vec::new();
     let mut i = inicio;
     loop {
@@ -214,7 +227,7 @@ fn analisar(bytes: &[u8], inicio: usize, delim: u8) -> Vec<Vec<Campo>> {
             registros.push(registro);
             break;
         }
-        if bytes[i] == delim {
+        if delim != SEM_DELIMITADOR && bytes[i] == delim {
             i += 1;
             if i >= n {
                 registro.push(Campo {

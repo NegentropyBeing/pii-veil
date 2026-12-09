@@ -387,3 +387,65 @@ fn receita_ida_e_volta_em_toml() {
     );
     assert_eq!(Receita::de_toml(&r.para_toml()).unwrap(), r);
 }
+
+// ---------------------------------------------------------------- uma coluna só (#21)
+
+#[test]
+fn arquivo_de_uma_coluna_nao_divide_valores_com_virgula() {
+    let dir = TempDir::new().unwrap();
+    let p = escrever(dir.path(), "v.csv", b"valor\n4520,50\n7810,00\n\n12,5\n");
+    // Ida e volta idêntica.
+    let rel = executar(
+        &Receita::vazia(),
+        &[ArquivoEntrada::new(&p)],
+        &Opcoes::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(&rel.arquivos[0].saida).unwrap(),
+        fs::read(&p).unwrap()
+    );
+    assert_eq!(rel.arquivos[0].delimitador, None);
+
+    // Tratada inteira: o ruído mantém NNNN,NN.
+    let rel = executar(
+        &receita("[[colunas]]\nnome = \"valor\"\ntecnica = \"ruido\"\npercentual = 5\n"),
+        &[ArquivoEntrada::new(&p)],
+        &Opcoes {
+            sobrescrever: true,
+            ..Opcoes::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(rel.arquivos[0].colunas[0].tipo, Tipo::Decimal);
+    let saida = fs::read_to_string(&rel.arquivos[0].saida).unwrap();
+    let linhas: Vec<&str> = saida.lines().collect();
+    assert_eq!(linhas[0], "valor");
+    for (l, casas) in [(linhas[1], 2), (linhas[2], 2), (linhas[4], 1)] {
+        let (_, fracao) = l.split_once(',').unwrap_or_else(|| panic!("{l}"));
+        assert_eq!(fracao.len(), casas, "{l}");
+        assert!(!l.contains('"'), "sem aspas acrescentadas: {l}");
+    }
+    assert_eq!(linhas[3], "", "linha vazia continua vazia");
+}
+
+#[test]
+fn delimitador_no_cabecalho_continua_detectado() {
+    for (conteudo, esperado) in [
+        (&b"a;b\n1,5;2\n"[..], Some(';')),
+        (b"a,b\n1;5,2\n", Some(',')),
+        (b"a\tb\n1\t2\n", Some('\t')),
+        (b"a|b\n1|2\n", Some('|')),
+        (b"\"a,b\"\n1\n", None),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let p = escrever(dir.path(), "d.csv", conteudo);
+        let i = pii_veil_nucleo::inspecionar(&[p]).unwrap();
+        assert_eq!(
+            i.arquivos[0].delimitador,
+            esperado,
+            "{}",
+            String::from_utf8_lossy(conteudo)
+        );
+    }
+}
