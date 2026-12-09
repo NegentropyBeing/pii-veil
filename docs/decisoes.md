@@ -72,6 +72,10 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 
 - **D34 — Fases:** ver `docs/plano.md`.
 
+- **D38 — CSV/TSV preservando bytes:** CSV e TSV não passam pelo `polars` (que reserializa o arquivo e quebraria D3). Um leitor próprio guarda a posição de cada campo; a saída copia o original e troca só os campos tratados — aspas, fins de linha, BOM, linhas irregulares e colunas não tratadas ficam idênticos. `polars` continua previsto para Parquet.
+- **D39 — Formatos de receita e relatório:** receita em **TOML**; relatório em **Markdown** (`<saída>.relatorio.md`).
+- **D40 — Delimitador e codificação automáticos:** o delimitador (`,` `;` tab `|`) é detectado na primeira linha; arquivos que não são UTF-8 válido são tratados como **Windows-1252** (padrão do Excel em português) e gravados na mesma codificação.
+
 ## Fatos técnicos levantados
 
 - GPUI no Windows usa DirectX 11; Zed afirma disponibilidade desde o Windows 7, inclusive em VMs. Windows 10 não é declarado oficialmente como testado. Comportamento sem GPU (WARP/RDP) não verificado.
