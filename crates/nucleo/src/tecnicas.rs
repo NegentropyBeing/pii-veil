@@ -11,6 +11,7 @@ use rand::RngExt;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
+use crate::mascara;
 use crate::receita::{
     Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, SubstituirPor, Substituto, Truncar,
 };
@@ -66,7 +67,7 @@ pub(crate) fn transformar(
 
 // ------------------------------------------------------------------ parâmetros
 
-fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 16] {
+fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 17] {
     [
         ("simbolo", cfg.simbolo.is_some()),
         ("substituir_por", cfg.substituir_por.is_some()),
@@ -84,6 +85,7 @@ fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 16] {
         ("substituto", cfg.substituto.is_some()),
         ("consistente", cfg.consistente.is_some()),
         ("grupo", cfg.grupo.is_some()),
+        ("mascara", cfg.mascara.is_some()),
     ]
 }
 
@@ -99,7 +101,7 @@ fn checar_parametros(cfg: &ConfigColuna) -> Result<(), Erro> {
             "maximo",
         ],
         NomeTecnica::Temperar => &["forma", "multiplo", "arredondamento", "truncar", "fator"],
-        NomeTecnica::Substituicao => &["substituto", "consistente", "grupo"],
+        NomeTecnica::Substituicao => &["substituto", "consistente", "grupo", "mascara"],
     };
     match definidos(cfg)
         .into_iter()
@@ -498,8 +500,27 @@ fn substituicao(
 ) -> Result<Vec<Resultado>, Erro> {
     let substituto = cfg.substituto.ok_or_else(|| Erro::ParametroObrigatorio {
         coluna: cfg.nome.clone(),
-        parametro: "substituto (\"nome\", \"cpf\" ou \"cnpj\")",
+        parametro: "substituto (\"nome\", \"cpf\", \"cnpj\" ou \"mascara\")",
     })?;
+    let mascara = match (substituto, cfg.mascara.as_deref()) {
+        (Substituto::Mascara, Some(texto)) => {
+            Some(mascara::interpretar(texto).map_err(|motivo| invalido(cfg, "mascara", motivo))?)
+        }
+        (Substituto::Mascara, None) => {
+            return Err(Erro::ParametroObrigatorio {
+                coluna: cfg.nome.clone(),
+                parametro: "mascara (ex.: \"#######A\")",
+            });
+        }
+        (_, Some(_)) => {
+            return Err(invalido(
+                cfg,
+                "mascara",
+                "só se aplica com substituto = \"mascara\"",
+            ));
+        }
+        (_, None) => None,
+    };
     if substituto == Substituto::Nome && tipo != Tipo::Texto {
         return Err(Erro::ParametroNaoAplicavel {
             coluna: cfg.nome.clone(),
@@ -530,12 +551,26 @@ fn substituicao(
     } = ctx;
     let mut tabela = consistente.then(|| {
         tabelas
-            .entry((substituto, cfg.grupo.clone().unwrap_or_default()))
+            // Sem grupo explícito: colunas com o mesmo substituto ficam ligadas (D37);
+            // com máscara, só as que usam a mesma máscara.
+            .entry((
+                substituto,
+                cfg.grupo
+                    .clone()
+                    .or_else(|| cfg.mascara.clone())
+                    .unwrap_or_default(),
+            ))
             .or_default()
     });
     Ok(por_valor(valores, |v| {
-        let (novo, colidiu) =
-            substituicao::substituir(v, substituto, inteiro, tabela.as_deref_mut(), rng);
+        let (novo, colidiu) = substituicao::substituir(
+            v,
+            substituto,
+            mascara.as_ref(),
+            inteiro,
+            tabela.as_deref_mut(),
+            rng,
+        );
         *colisoes += usize::from(colidiu);
         Resultado::Trocar(Some(novo))
     }))

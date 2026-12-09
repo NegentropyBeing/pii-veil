@@ -82,6 +82,8 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 - **D43 — Consistência por tabela em memória:** a substituição consistente usa, por grupo de colunas ligadas, uma tabela original → substituto que só existe durante a execução. Ela garante que originais distintos recebam substitutos distintos sempre que o espaço permite; quando não permite (ex.: nomes de uma palavra), a colisão é contada no relatório. A chave ignora caixa, acentos e espaços (nomes) e pontuação (CPF/CNPJ). Na receita: `substituto`, `consistente` (padrão: sim) e `grupo` (D37: mesmo substituto + mesmo grupo = colunas ligadas).
 - **D44 — CNPJ alfanumérico:** a validação e a geração de CNPJ aceitam o formato alfanumérico da Receita Federal (letras nas 12 primeiras posições; valor do caractere = ASCII − 48). Substitutos têm sempre dígitos verificadores errados (D15).
 
+- **D45 — Máscaras na prática:** na receita, `substituto = "mascara"` + `mascara = "#######A"`. Sem `grupo`, colunas ficam ligadas só se usarem **a mesma máscara** (matrícula e prontuário não se misturam). Inspecionar sugere máscara apenas em colunas de texto com cara de identificador: ≥ 90% dos valores com o mesmo comprimento, valores majoritariamente distintos e ao menos duas posições variáveis.
+
 ## Fatos técnicos levantados
 
 - GPUI no Windows usa DirectX 11; Zed afirma disponibilidade desde o Windows 7, inclusive em VMs. Windows 10 não é declarado oficialmente como testado. Comportamento sem GPU (WARP/RDP) não verificado.
