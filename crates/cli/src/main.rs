@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use pii_veil_nucleo::{ArquivoEntrada, Opcoes, Receita, executar};
+use pii_veil_nucleo::{ArquivoEntrada, Inspecao, Opcoes, Receita, executar, inspecionar};
 
 #[derive(Parser)]
 #[command(
@@ -19,6 +19,12 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Comando {
+    /// Mostra o tipo de cada coluna e aponta as suspeitas de PII, sem alterar nada.
+    Inspecionar {
+        /// Arquivos a inspecionar.
+        #[arg(required = true)]
+        arquivos: Vec<PathBuf>,
+    },
     /// Trata arquivos conforme uma receita e grava as saídas e um relatório.
     Executar {
         /// Receita em TOML.
@@ -54,6 +60,11 @@ fn main() -> ExitCode {
 
 fn rodar(cli: Cli) -> Result<(), String> {
     match cli.comando {
+        Comando::Inspecionar { arquivos } => {
+            let inspecao = inspecionar(&arquivos).map_err(|e| e.to_string())?;
+            print!("{}", formatar_inspecao(&inspecao));
+            Ok(())
+        }
         Comando::Executar {
             receita,
             pasta_saida,
@@ -94,4 +105,58 @@ fn rodar(cli: Cli) -> Result<(), String> {
             Ok(())
         }
     }
+}
+
+/// Tabela de texto com as colunas de cada arquivo. Sem valores dos dados (D32).
+fn formatar_inspecao(inspecao: &Inspecao) -> String {
+    let mut saida = String::new();
+    for a in &inspecao.arquivos {
+        let delimitador = match a.delimitador {
+            '\t' => "tab".to_string(),
+            c => format!("'{c}'"),
+        };
+        saida.push_str(&format!(
+            "{} — {}, delimitador {}, {} registro(s)\n",
+            a.caminho.display(),
+            a.codificacao,
+            delimitador,
+            a.registros
+        ));
+        let largura = a
+            .colunas
+            .iter()
+            .map(|c| c.nome.chars().count())
+            .max()
+            .unwrap_or(0)
+            .max("coluna".len());
+        saida.push_str(&format!(
+            "  {:<largura$}  {:<8}  {:>6}  suspeita de PII\n",
+            "coluna", "tipo", "nulos"
+        ));
+        for c in &a.colunas {
+            let suspeita = match c.suspeita {
+                None => "—".to_string(),
+                Some(s) => {
+                    let origem = match (s.pelo_nome, s.pelo_conteudo) {
+                        (true, true) => "nome + conteúdo",
+                        (true, false) => "nome da coluna",
+                        _ => "conteúdo",
+                    };
+                    format!("⚠ {} ({origem})", s.categoria.nome())
+                }
+            };
+            saida.push_str(&format!(
+                "  {:<largura$}  {:<8}  {:>6}  {}\n",
+                c.nome,
+                c.tipo.nome(),
+                c.nulos,
+                suspeita
+            ));
+        }
+        let n = a.colunas.iter().filter(|c| c.suspeita.is_some()).count();
+        saida.push_str(&format!(
+            "  {n} coluna(s) suspeita(s). A decisão é sempre sua.\n\n"
+        ));
+    }
+    saida
 }
