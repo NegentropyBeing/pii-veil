@@ -1,0 +1,23 @@
+# Receita de exemplo: cifragem reversível e irreversível (D4, D5). Uso:
+#   pii-veil executar --receita exemplos/receita-cifragem.toml exemplos/pacientes.csv
+#   (guarde a chave exibida; ou use --senha)
+#   pii-veil reverter --receita exemplos/pacientes_tratado.receita.toml exemplos/pacientes_tratado.csv
+versao = 1
+
+[[colunas]]
+nome = "cpf"
+tecnica = "cifra_reversivel"
+tipo = "texto"
+
+[[colunas]]
+nome = "matricula"
+tecnica = "cifra_reversivel"
+
+[[colunas]]
+nome = "nome"
+tecnica = "cifra_reversivel"
+valores_curtos = "cifrar"     # "ana" tem menos de 1 milhão de possibilidades: proteção fraca
+
+[[colunas]]
+nome = "email"
+tecnica = "cifra_irreversivel" # não volta nem com a chave

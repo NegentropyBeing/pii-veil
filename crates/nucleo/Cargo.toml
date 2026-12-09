@@ -8,13 +8,21 @@ description = "Núcleo do pii-veil: inspeção, tratamento e reversão de PII em
 
 # Versões exatas (D28/plano: bibliotecas pré-1.0 mudam rápido; atualizar de forma deliberada).
 [dependencies]
+aes = "=0.9.4"
+argon2 = "=0.6.0"
 encoding_rs = "=0.8.44"
+fpe = "=0.7.0"
+hmac = "=0.13.0"
+num-bigint = "=0.5.1"
 rand = "=0.10.5"
 serde = { version = "=1.0.230", features = ["derive"] }
+sha2 = "=0.11.3"
 thiserror = "=2.0.21"
 toml = "=1.2.3"
+zeroize = "=1.9.2"
 
 [dev-dependencies]
 csv = "=1.4.0"
 proptest = "=1.12.0"
 tempfile = "=3.27.0"
+zeroize = "=1.9.2"

@@ -92,6 +92,31 @@ pub enum Erro {
 
     #[error("nenhum arquivo de entrada informado")]
     SemArquivos,
+
+    #[error(
+        "coluna \"{coluna}\": cifragem reversível bloqueada — a maioria dos valores tem menos de 1 milhão de possibilidades (D19). Use substituição, redação ou embaralhamento"
+    )]
+    DominioPequeno { coluna: String },
+
+    #[error("chave ou senha incorreta para esta receita; nada foi gravado")]
+    SegredoIncorreto,
+
+    #[error("para reverter, informe a chave ou a senha usada no tratamento")]
+    SegredoAusente,
+
+    #[error("esta receita foi cifrada com {esperado}; informe {esperado}")]
+    ModoDeSegredo { esperado: &'static str },
+
+    #[error("a chave deve ter 64 dígitos hexadecimais (hífens e espaços são ignorados)")]
+    ChaveInvalida,
+
+    #[error("a senha não pode ser vazia")]
+    SenhaVazia,
+
+    #[error(
+        "a receita não tem a seção [cifra]: use a receita gravada pelo pii-veil junto com o arquivo tratado"
+    )]
+    ReceitaSemCifra,
 }
 
 impl Erro {

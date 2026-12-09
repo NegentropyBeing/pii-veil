@@ -45,13 +45,48 @@ pub const VERSAO_RECEITA: u32 = 1;
 /// tecnica = "substituicao"
 /// substituto = "cpf"      # "nome", "cpf", "cnpj" ou "mascara" (com mascara = "#######A")
 /// consistente = true      # padrão
+///
+/// [[colunas]]
+/// nome = "matricula"
+/// tecnica = "cifra_reversivel"   # ou "cifra_irreversivel"
+/// valores_curtos = "cifrar"      # ou "redigir"
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Receita {
     pub versao: u32,
+    /// Gravado pelo app quando há cifragem reversível (D17): como derivar e verificar a
+    /// chave. **Nunca** contém a chave nem a senha. Necessário para Reverter.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cifra: Option<CifraReceita>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub colunas: Vec<ConfigColuna>,
+}
+
+/// Dados públicos da chave de uma execução com cifragem reversível.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CifraReceita {
+    /// `"chave"` (chave aleatória exibida uma vez) ou `"senha"` (Argon2id).
+    pub modo: ModoChave,
+    /// Verificador da chave: permite recusar chave ou senha errada. Não revela a chave.
+    pub verificador: String,
+    /// Sal do Argon2id (hexadecimal), no modo senha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sal: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memoria_kib: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iteracoes: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paralelismo: Option<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoChave {
+    Chave,
+    Senha,
 }
 
 /// Tratamento de uma coluna, identificada pelo nome no cabeçalho.
@@ -121,6 +156,20 @@ pub struct ConfigColuna {
     /// `a` minúscula, `*` letra ou dígito, `[ABC]`/`[A-F]` conjunto, `\x` literal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mascara: Option<String>,
+
+    /// Cifragem reversível (D35): o que fazer com valores de menos de 1 milhão de
+    /// possibilidades numa coluna que passa no limite — cifrar mesmo assim (padrão,
+    /// proteção fraca) ou redigir (não reversíveis).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valores_curtos: Option<ValoresCurtos>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValoresCurtos {
+    #[default]
+    Cifrar,
+    Redigir,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -136,6 +185,10 @@ pub enum NomeTecnica {
     Temperar,
     /// D6: valor fictício e plausível, gerado por regras. Irreversível.
     Substituicao,
+    /// D4: FF1 preservando o formato; recuperável com a chave pelo Reverter.
+    CifraReversivel,
+    /// D5: mesma cifra com chave aleatória descartada; não recuperável.
+    CifraIrreversivel,
 }
 
 impl NomeTecnica {
@@ -146,6 +199,8 @@ impl NomeTecnica {
             NomeTecnica::Ruido => "injeção de ruído",
             NomeTecnica::Temperar => "temperar",
             NomeTecnica::Substituicao => "substituição por lógicas",
+            NomeTecnica::CifraReversivel => "cifragem reversível",
+            NomeTecnica::CifraIrreversivel => "cifragem irreversível",
         }
     }
 }
@@ -203,6 +258,7 @@ impl Receita {
     pub fn vazia() -> Self {
         Receita {
             versao: VERSAO_RECEITA,
+            cifra: None,
             colunas: Vec::new(),
         }
     }
