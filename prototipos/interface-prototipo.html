@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>pii-veil — protótipo</title>
+<!--
+  PROTÓTIPO DESCARTÁVEL — issue #2.
+  Plano: três variantes estruturalmente diferentes da interface inteira (Abrir → Prévia → Configurar →
+  Executar → Relatório + Reverter), alternáveis por ?variant=A|B|C e pela barra flutuante (ou ← →).
+    A — Assistente (passo a passo)
+    B — Bancada (três painéis: arquivos | tabela | inspetor)
+    C — Planilha (configuração direto no cabeçalho de cada coluna)
+  Dados 100% fictícios; nenhum arquivo é lido; as "transformações" são simulações visuais.
+  Não é código de produção. Abrir com duplo clique.
+-->
+<style>
+:root{--bg:#f5f6f8;--surface:#fff;--surface2:#eef0f3;--border:#d9dde3;--text:#1b1f24;--muted:#5f6873;--accent:#3b5bdb;--accent-soft:#e7ecff;--on-accent:#fff;--ok:#2b8a3e;--ok-bg:#ebfbee;--warn:#c2410c;--warn-bg:#fff4e6;--err:#c92a2a;--err-bg:#fff5f5;--pii:#9c36b5;--pii-bg:#f8f0fc;--aft:#2b8a3e;--shadow:0 1px 2px rgba(0,0,0,.06),0 6px 20px rgba(0,0,0,.06);--tipbg:#1b1f24;--tipfg:#f5f6f8}
+:root[data-theme="dark"]{--bg:#121417;--surface:#1b1e23;--surface2:#23272d;--border:#333941;--text:#e5e8ec;--muted:#9aa4af;--accent:#7c93ff;--accent-soft:#252c47;--on-accent:#0d0f14;--ok:#69db7c;--ok-bg:#16261b;--warn:#ffa94d;--warn-bg:#2a2016;--err:#ff8787;--err-bg:#2b1818;--pii:#e599f7;--pii-bg:#2a1d2e;--aft:#8ce99a;--shadow:0 1px 2px rgba(0,0,0,.4),0 6px 20px rgba(0,0,0,.35);--tipbg:#e5e8ec;--tipfg:#121417}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1,h2,h3{margin:0 0 .5em;line-height:1.2}h2{font-size:20px}h3{font-size:15px}
+p{margin:.3em 0 .8em}code{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;background:var(--surface2);padding:1px 5px;border-radius:4px}
+.muted{color:var(--muted)}.small{font-size:12px}
+.btn{font:inherit;border:1px solid var(--border);background:var(--surface);color:var(--text);padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.ghost{background:transparent}.btn.sm{padding:3px 8px;font-size:12px}.btn.big{padding:10px 20px;font-size:15px;margin-top:8px}
+input[type=text],input[type=password],input[type=number],select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:6px 8px;width:100%}
+input[type=number]{width:110px}
+.field{display:flex;flex-direction:column;gap:4px;margin:10px 0;border:0;padding:0}.field>span,.field legend{font-size:12px;color:var(--muted);font-weight:600;display:flex;align-items:center;gap:6px}
+fieldset.field{border:0;margin:10px 0}
+.row{display:flex;align-items:center;gap:8px;margin:6px 0;cursor:pointer}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:flex;gap:10px;flex-wrap:wrap}
+.note{font-size:12.5px;color:var(--muted);background:var(--surface2);padding:7px 10px;border-radius:6px;margin:8px 0}
+.note.warn{color:var(--warn);background:var(--warn-bg)}.note.ok{color:var(--ok);background:var(--ok-bg)}
+.callout{border:1px solid var(--border);border-left:4px solid var(--accent);background:var(--surface);padding:10px 14px;border-radius:8px;margin:12px 0}
+.callout.warn{border-left-color:var(--warn);background:var(--warn-bg)}.callout.err{border-left-color:var(--err);background:var(--err-bg);color:var(--err)}.callout.ok{border-left-color:var(--ok);background:var(--ok-bg)}
+.callout ul{margin:6px 0;padding-left:20px}
+.pii{display:inline-block;font-size:10.5px;font-weight:700;color:var(--pii);background:var(--pii-bg);border-radius:4px;padding:0 5px;letter-spacing:.02em}
+.type{font-size:11px;color:var(--muted);font-weight:400}
+.null{color:var(--muted);font-style:italic;font-size:12px}
+.badge{font-size:11px;padding:1px 7px;border-radius:10px;background:var(--surface2)}.badge.ok{color:var(--ok);background:var(--ok-bg)}
+.tip{position:relative;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--muted);font-size:10px;font-weight:700;color:var(--muted);cursor:help;flex:none}
+.tip:hover::after,.tip:focus::after{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 7px);transform:translateX(-50%);width:290px;background:var(--tipbg);color:var(--tipfg);padding:9px 11px;border-radius:7px;font-size:12px;line-height:1.45;white-space:pre-line;z-index:300;box-shadow:var(--shadow);text-align:left;font-weight:400;letter-spacing:0;text-transform:none}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--border);margin-bottom:10px;align-items:center}
+.tabs button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:7px 12px;color:var(--muted);cursor:pointer}
+.tabs button.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}.tabs button:disabled{opacity:.4;cursor:default}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.seg button{font:inherit;border:0;background:var(--surface);color:var(--muted);padding:5px 14px;cursor:pointer}.seg button.on{background:var(--accent);color:var(--on-accent);font-weight:600}
+.brand{font-weight:800;font-size:17px;letter-spacing:-.02em}.brand span{color:var(--accent)}
+.sp{flex:1}
+select.lang{width:auto}
+.gridwrap{overflow:auto;border:1px solid var(--border);border-radius:8px;background:var(--surface);max-height:62vh}
+table.grid{border-collapse:collapse;width:max-content;min-width:100%}
+.grid th,.grid td{padding:6px 10px;border-bottom:1px solid var(--border);text-align:left;white-space:nowrap;font-size:13px}
+.grid th{position:sticky;top:0;background:var(--surface2);cursor:pointer;vertical-align:top;z-index:1}
+.grid th .cn{font-weight:600;margin-right:4px}.grid th.on{box-shadow:inset 0 -2px 0 var(--accent)}
+.grid th.sel,.grid td.sel{background:var(--accent-soft)}
+.grid td.aft{color:var(--aft);font-weight:500}
+.grid .was{text-decoration:line-through;color:var(--muted);font-size:11.5px}
+table.simple{border-collapse:collapse;width:100%;margin:8px 0}.simple th,.simple td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left;font-size:13px}.simple th{font-size:12px;color:var(--muted)}
+table.ba{border-collapse:collapse;margin-top:10px;width:100%;font-size:12.5px}.ba th{font-size:11px;color:var(--muted);text-align:left;padding:3px 6px}.ba td{padding:3px 6px;border-top:1px solid var(--border)}.ba .arrow{color:var(--muted)}.ba .aft{color:var(--aft);font-weight:500}
+.colform .cf-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.filecard{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:9px;padding:10px 12px;margin:8px 0;background:var(--surface)}
+.filecard.loaded{border-color:var(--accent);background:var(--accent-soft)}
+.fc-ico{width:44px;height:44px;border-radius:8px;display:grid;place-items:center;background:var(--surface2);font-size:11px;font-weight:800;color:var(--muted)}
+.fc-meta{flex:1;display:flex;flex-direction:column}.fc-meta span{font-size:12px;color:var(--muted)}
+.drop{border:2px dashed var(--border);border-radius:10px;padding:20px;text-align:center;color:var(--muted);display:flex;gap:10px;justify-content:center;align-items:center;margin:10px 0 18px}
+.progress{height:10px;background:var(--surface2);border-radius:6px;overflow:hidden;margin:14px 0 6px}.progress div{height:100%;background:var(--accent);transition:width .08s}
+.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;z-index:200;padding:16px}
+.modal{background:var(--surface);border-radius:12px;padding:24px;max-width:560px;width:100%;box-shadow:var(--shadow)}
+code.key{display:block;font-size:15px;padding:12px;margin:12px 0;word-break:break-all;border:1px solid var(--border);letter-spacing:.04em}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--tipbg);color:var(--tipfg);padding:8px 14px;border-radius:8px;z-index:400;font-size:13px}
+.proto-switch{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:500;display:flex;align-items:center;gap:4px;background:#111;color:#fff;border-radius:999px;padding:5px 6px;box-shadow:0 4px 18px rgba(0,0,0,.35);font:600 12.5px system-ui,sans-serif;outline:2px solid #ffd43b}
+.proto-switch button{background:#333;color:#fff;border:0;border-radius:50%;width:28px;height:28px;cursor:pointer;font-size:14px}
+.proto-switch span{padding:0 10px}.proto-switch em{font-style:normal;color:#ffd43b;font-size:10.5px;letter-spacing:.08em;margin-right:6px}
+
+/* ---------- Variante A: assistente ---------- */
+.vA{min-height:100%;padding-bottom:70px}
+.a-top{display:flex;align-items:center;gap:14px;padding:12px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.a-steps{display:flex;list-style:none;margin:0 auto;padding:18px 24px 6px;gap:6px;max-width:980px;flex-wrap:wrap}
+.a-steps li{flex:1;min-width:110px;display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;color:var(--muted);cursor:pointer;border:1px solid transparent}
+.a-steps li .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:var(--surface2);font-weight:700;font-size:12px;flex:none}
+.a-steps li.cur{color:var(--text);font-weight:600;background:var(--surface);border-color:var(--border)}.a-steps li.cur .n{background:var(--accent);color:var(--on-accent)}
+.a-steps li.done .n{background:var(--ok-bg);color:var(--ok)}.a-steps li.lock{opacity:.45;cursor:not-allowed}
+.a-main{max-width:980px;margin:0 auto;padding:10px 24px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px 24px;box-shadow:var(--shadow)}
+.a-nav{display:flex;justify-content:space-between;margin-top:14px}
+.acc{border:1px solid var(--border);border-radius:9px;margin:8px 0;background:var(--surface)}
+.acc>summary{cursor:pointer;padding:10px 14px;display:flex;gap:10px;align-items:center;list-style:none}.acc>summary::-webkit-details-marker{display:none}
+.acc>summary .chev{color:var(--muted);width:12px}.acc[open]>summary{border-bottom:1px solid var(--border)}
+.acc .colform{padding:6px 16px 14px}.acc .colform .cf-head{display:none}
+.chip{font-size:12px;padding:2px 9px;border-radius:12px;background:var(--accent-soft);color:var(--accent);font-weight:600}
+.fgroup{margin-top:18px;display:flex;gap:8px;align-items:center}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12.5px;color:var(--muted)}
+
+/* ---------- Variante B: bancada ---------- */
+.vB{height:100%;display:flex;flex-direction:column}
+.b-top{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.b-body{flex:1;display:grid;grid-template-columns:250px 1fr 370px;min-height:0}
+.b-body.one{grid-template-columns:1fr}
+.b-left{border-right:1px solid var(--border);background:var(--surface);overflow:auto;padding:10px 0}
+.b-sec{font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;padding:4px 14px}
+.b-fname{padding:6px 14px;font-weight:600;cursor:pointer;display:flex;align-items:center}.b-file.on .b-fname{color:var(--accent)}
+.b-fname .x{margin-left:auto;border:0;background:none;color:var(--muted);cursor:pointer;font-size:15px}
+.b-file ul{list-style:none;margin:0 0 8px;padding:0}
+.b-file li{display:flex;align-items:center;gap:7px;padding:4px 14px 4px 24px;cursor:pointer;font-size:13px}
+.b-file li:hover{background:var(--surface2)}.b-file li.sel{background:var(--accent-soft)}
+.b-file li .tl{margin-left:auto;font-size:11px;color:var(--accent)}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--pii);display:inline-block}
+.b-add{padding:8px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.b-left .callout{margin:10px;font-size:12.5px}
+.b-center{padding:12px 14px;overflow:auto;min-width:0}.b-center.empty,.b-center.pad{max-width:760px;margin:0 auto;width:100%;padding:24px}
+.b-center .gridwrap{max-height:calc(100vh - 160px)}
+.sp2{margin-left:auto;padding-right:6px}
+.b-right{border-left:1px solid var(--border);background:var(--surface);display:flex;flex-direction:column;min-height:0}
+.b-right .tabs{padding:0 10px;margin:0}
+.b-insp{padding:14px 16px 70px;overflow:auto}
+.b-insp h2{font-size:17px}
+.b-status{padding:5px 14px;font-size:12px;color:var(--muted);background:var(--surface);border-top:1px solid var(--border)}
+
+/* ---------- Variante C: planilha ---------- */
+.vC{height:100%;display:flex;flex-direction:column}
+.c-cmd{display:flex;align-items:center;gap:10px;padding:8px 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.ctabs{display:flex;gap:4px;flex-wrap:wrap}
+.ctab{font:inherit;font-size:13px;display:flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:7px;padding:4px 10px;cursor:pointer}
+.ctab.on{background:var(--surface);border-color:var(--accent);font-weight:600}.ctab.add{background:transparent;border-style:dashed;color:var(--muted)}
+.ctab .fmt{font-size:10px;font-weight:800;text-transform:uppercase;color:var(--muted)}.ctab .x{color:var(--muted);padding-left:4px}
+.c-banner .callout{margin:0;border-radius:0;border-left-width:0;border-bottom:1px solid var(--border)}
+.c-main{flex:1;overflow:auto;padding:0}
+.c-main table{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
+.c-main th{position:sticky;top:0;z-index:2;background:var(--surface);border-bottom:2px solid var(--border);border-right:1px solid var(--border);padding:8px 12px;text-align:left;vertical-align:top;min-width:150px}
+.c-main th.on{border-bottom-color:var(--accent)}
+.c-main th .cn{font-weight:700}
+.c-main td{padding:6px 12px;border-bottom:1px solid var(--border);border-right:1px solid var(--border);white-space:nowrap;font-size:13px;background:var(--surface)}
+.c-main td.diff .was{text-decoration:line-through;color:var(--muted);font-size:11.5px}.c-main td.diff .now{color:var(--aft);font-weight:600}
+.c-main .chip{display:inline-block;margin-top:6px;border:1px dashed var(--border);background:transparent;color:var(--muted);cursor:pointer;font:inherit;font-size:12px;padding:2px 9px;border-radius:12px}
+.c-main .chip.on{border-style:solid;border-color:var(--accent);background:var(--accent-soft);color:var(--accent);font-weight:600}
+.c-pop{position:fixed;top:110px;width:370px;max-height:calc(100vh - 170px);overflow:auto;background:var(--surface);border:1px solid var(--accent);border-radius:12px;box-shadow:var(--shadow);padding:14px 16px;z-index:150}
+.c-strip{padding:6px 14px 50px;font-size:12.5px;color:var(--muted);background:var(--surface);border-top:1px solid var(--border);display:flex;gap:16px;flex-wrap:wrap}
+.c-strip b{color:var(--text)}
+.c-empty{flex:1;overflow:auto;display:grid;place-items:start center;padding:40px 16px}
+.c-hero{max-width:640px;width:100%}.c-hero h1{font-size:30px;letter-spacing:-.02em}
+.sheet{background:var(--surface);border-radius:14px;padding:26px 28px;max-width:720px;width:100%;max-height:calc(100vh - 40px);overflow:auto;position:relative;box-shadow:var(--shadow)}
+.sheet .close{position:absolute;top:12px;right:14px;border:0;background:none;font-size:22px;color:var(--muted);cursor:pointer}
+
+@media (max-width:900px){
+  .b-body{grid-template-columns:1fr}.b-left,.b-right{border:0;border-bottom:1px solid var(--border)}
+  .a-top,.a-main{padding-left:16px;padding-right:16px}.a-steps{padding:12px 16px 4px}
+  .c-pop{left:16px!important;right:16px;width:auto}
+  .a-top,.b-top,.c-cmd{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+/* ======================= dados fictícios ======================= */
+const FILES = {
+  'pacientes.csv': { fmt:'csv', size:'1,2 MB', totalRows:18342,
+    cols:[
+      {name:'id_paciente',type:'int'},
+      {name:'nome',type:'text',pii:'name'},
+      {name:'cpf',type:'text',pii:'cpf'},
+      {name:'nascimento',type:'date',pii:'birth'},
+      {name:'sexo',type:'text'},
+      {name:'cidade',type:'text'},
+      {name:'email',type:'text',pii:'email'},
+      {name:'salario',type:'float'},
+      {name:'matricula',type:'text',pii:'pattern'}],
+    rows:[
+      [1001,'Maria da Silva Souza','123.456.789-09','1985-03-14','F','Campinas','maria.souza@email.com',4520.5,'4829173K'],
+      [1002,'JOÃO PEREIRA','98765432100','1972-11-02','M','São Paulo','joao.p@email.com',7810,'1938475B'],
+      [1003,'ana','111.222.333-4','1999-07-21','F','Santos',null,2390.75,'5573910A'],
+      [1004,'José  Carlos de Oliveira','321.654.987-00','1960-01-30','M','Campinas','jcoliveira@email.com',null,'0028461C'],
+      [1005,'Beatriz Lima','456.789.123-45',null,'F','Sorocaba','bia.lima@email.com',5100,'7712093K'],
+      [1006,'Luiz Fernando Costa','789.123.456-78','1991-09-09','M','Jundiaí','lf.costa@email',3675.2,'3301857B'],
+      [1007,'Fernanda Rocha','234.567.891-23','1988-05-17','F','São Paulo','fernanda.rocha@email.com',9200,'6640281A'],
+      [1008,'Ricardo Alves','567.891.234-56','1979-12-25','M','Campinas','r.alves@email.com',6150.4,'9927364C']]},
+  'exames.xlsx': { fmt:'xlsx', size:'640 KB', totalRows:5210, sheets:['Exames','Resumo','Gráficos'],
+    losses:['loss_colors','loss_formulas','loss_charts','loss_cond'],
+    cols:[
+      {name:'matricula',type:'text',pii:'pattern'},
+      {name:'cpf_paciente',type:'text',pii:'cpf'},
+      {name:'data_exame',type:'date'},
+      {name:'tipo_exame',type:'text'},
+      {name:'resultado',type:'float'},
+      {name:'medico',type:'text',pii:'name'}],
+    rows:[
+      ['4829173K','123.456.789-09','2024-02-10','Hemograma',13.2,'Dr. Paulo Mendes'],
+      ['1938475B','98765432100','2024-02-11','Glicemia',98,'Dra. Carla Nunes'],
+      ['5573910A','111.222.333-4','2024-02-11','Colesterol',187,'Dr. Paulo Mendes'],
+      ['0028461C','321.654.987-00','2024-02-12','Hemograma',14.1,'dra. helena souza'],
+      ['7712093K','456.789.123-45',null,'Glicemia',105,'Dra. Carla Nunes'],
+      ['3301857B','789.123.456-78','2024-02-14','TSH',2.4,'Dr. Paulo Mendes']]}
+};
+const FIRST_F=['Ana','Beatriz','Camila','Daniela','Elaine','Fabiana','Gabriela','Helena','Isabela','Juliana','Larissa','Mariana','Natália','Patrícia','Renata','Sílvia','Tatiana','Vanessa'];
+const FIRST_M=['André','Bruno','Carlos','Daniel','Eduardo','Felipe','Gustavo','Henrique','Igor','Jorge','Leonardo','Marcelo','Nélson','Otávio','Paulo','Rafael','Sérgio','Thiago'];
+const LAST=['Almeida','Barbosa','Cardoso','Dias','Esteves','Ferreira','Gomes','Lopes','Martins','Nascimento','Oliveira','Pereira','Ribeiro','Santos','Teixeira','Vieira','Moraes','Castro','Araújo','Gonçalves'];
+const PARTICLES=new Set(['da','de','do','das','dos','e','dr.','dra.','sr.','sra.']);
+const TECH={redacao:['text','int','float','date'],embaralhamento:['text','int','float','date'],ruido:['int','float','date'],temperar:['int','float','date'],substituicao:['text'],cifra_rev:['text','int'],cifra_irrev:['text','int']};
+const VARIANTS={A:{pt:'Assistente (passo a passo)',en:'Wizard (step by step)'},B:{pt:'Bancada (3 painéis)',en:'Workbench (3 panes)'},C:{pt:'Planilha (config. no cabeçalho)',en:'Spreadsheet (header config)'}};
+
+/* ======================= textos PT / EN ======================= */
+const I18N={pt:{
+steps:['Abrir','Prévia','Configurar','Executar','Relatório'],
+mode_treat:'Tratar',mode_revert:'Reverter',night_mode:'Modo noturno',light_mode:'Modo claro',theme:'Tema',lang:'Idioma',
+open_title:'Abrir arquivos',open_hint:'CSV, TSV, Parquet ou XLSX. Vários arquivos podem ser tratados juntos, com a mesma chave e a mesma consistência.',
+drop:'Arraste arquivos para cá ou',browse:'Procurar…',sample_files:'Arquivos de exemplo (fictícios)',add:'Adicionar',remove:'Remover',
+rows:'linhas',cols:'colunas',sheets:'abas',files:'Arquivos',
+xlsx_warn_title:'Ao regravar o .xlsx, isto se perde:',xlsx_keep:'Valores, tipos, todas as abas e formatos de número e data são mantidos.',xlsx_ack:'Entendi — seguir com o .xlsx',
+tip_xlsx:'Nenhuma biblioteca Rust edita um .xlsx no lugar: o arquivo é reescrito do zero.\nSe a formatação importa, converta o arquivo você mesmo antes (ex.: para .csv ou .parquet).',
+loss_colors:'Cores e estilos de célula',loss_formulas:'Fórmulas (gravadas como valor calculado)',loss_charts:'Gráficos',loss_cond:'Formatação condicional',
+preview_title:'Prévia',preview_hint:'Colunas suspeitas de PII vêm pré-marcadas. A decisão é sempre sua: marque ou desmarque o que tratar.',
+pii_name:'nome de pessoa',pii_cpf:'padrão de CPF',pii_birth:'data de nascimento',pii_email:'padrão de e-mail',pii_pattern:'identificador com padrão fixo',pii_why:'Marcadas como suspeitas:',
+type_text:'texto',type_int:'inteiro',type_float:'decimal',type_date:'data',null:'nulo',
+config_title:'Configurar',config_hint:'Escolha a técnica e os parâmetros de cada coluna marcada. O “antes → depois” usa as 3 primeiras linhas.',config_other:'Para tratar outras colunas, marque-as na Prévia.',
+treat_col:'Tratar esta coluna',technique:'Técnica',treat:'tratar',close:'Fechar',
+tech_redacao:'Redação',tech_embaralhamento:'Embaralhamento entre linhas',tech_ruido:'Injeção de ruído',tech_temperar:'Temperar',tech_substituicao:'Substituição por lógicas',tech_cifra_rev:'Cifragem reversível',tech_cifra_irrev:'Cifragem irreversível',
+techs_redacao:'Redação',techs_embaralhamento:'Embaralhar',techs_ruido:'Ruído',techs_temperar:'Temperar',techs_substituicao:'Substituir',techs_cifra_rev:'Cifra ↺',techs_cifra_irrev:'Cifra ✕',
+tip_redacao:'Troca cada letra e dígito por um símbolo fixo, mantendo comprimento e pontuação.\nEm números e datas: valor fixo ou nulo.',
+tip_embaralhamento:'Permuta os valores da coluna entre as linhas.\nMédia, distribuição e contagens ficam idênticas; o vínculo com o resto da linha se perde. Nulos ficam no lugar.',
+tip_ruido:'Soma um desvio aleatório a cada valor.\nO tipo é preservado (inteiro continua inteiro) e limites opcionais evitam valores impossíveis.',
+tip_temperar:'Ruído direcionado: reduzir a precisão, reescalar a dispersão em torno da média ou aplicar um peso.',
+tip_substituicao:'Troca por um valor fictício e plausível, gerado por regras. Irreversível.\nCPF/CNPJ gerados têm dígitos verificadores sempre errados: nunca são documentos válidos.',
+tip_cifra_rev:'Cifra (FF1, padrão NIST) mantendo o formato. Quem tiver a chave recupera o original pelo modo Reverter.\nA chave nunca é gravada.',
+tip_cifra_irrev:'Mesma cifra, com uma chave aleatória descartada ao final. Ninguém consegue reverter.',
+blocked_short:'bloqueada',blocked_note:'Cifragem reversível bloqueada nesta coluna: a maioria dos valores tem menos de 1 milhão de possibilidades.',
+tip_blocked:'Em campos com poucos valores possíveis (ex.: sexo, códigos curtos), a cifra que preserva formato vira um embaralhamento de poucas peças e pode ser quebrada sem a chave.\nLimite: 1 milhão de valores (NIST SP 800-38G Rev.1).\nUse substituição, redação ou embaralhamento.',
+symbol:'Símbolo',red_num:'Substituir por',red_fixed:'Valor fixo',red_null:'Nulo',fixed_value:'Valor fixo',
+shuffle_note:'Sem parâmetros. Os valores não nulos são permutados entre as linhas.',
+noise_mode:'Intensidade',nm_pct:'Percentual (±%)',nm_abs:'Absoluto (±)',nm_sd:'Desvio padrão (normal)',nm_abs_d:'Absoluto (± dias)',nm_sd_d:'Desvio padrão (dias)',value:'Valor',min:'Mínimo',max:'Máximo',limits:'Limites (opcional)',
+temper_form:'Forma',tf_precisao:'Reduzir precisão',tf_dispersao:'Reescalar dispersão',tf_peso:'Aplicar peso',round_to:'Arredondar para múltiplos de',trunc_to:'Truncar data para',tr_mes:'mês (dia 01)',tr_ano:'ano (01/01)',factor:'Fator',
+tip_dispersao:'Aproxima (fator < 1) ou afasta (fator > 1) os valores da média. A média se mantém; o desvio padrão muda.',
+sub_kind:'Tipo de substituto',sk_nome:'Nome de pessoa',sk_cpf:'CPF',sk_cnpj:'CNPJ',sk_mascara:'Máscara customizada',
+tip_nome:'Preserva número de partes, partículas (da, de, Dr.), caixa, acentos e gênero do primeiro nome.',
+mask:'Máscara',suggest:'Sugerir a partir dos dados',
+tip_mask:'#   dígito\nA   letra maiúscula\na   letra minúscula\n*   letra ou dígito\n[ABC] ou [A-F]   um caractere do conjunto\n\\#   o caractere # literal\nDemais caracteres são literais.\nEx.: matrícula → #######A',
+mask_off:'Valores fora da máscara são tratados caractere a caractere (vícios preservados).',
+consistent:'Consistente',
+tip_consistent:'Ligado: o mesmo valor vira sempre o mesmo substituto, nesta execução e entre os arquivos dela. Contagens e cruzamentos continuam funcionando.\nDesligado: cada ocorrência recebe um substituto independente — mais seguro, mas contagens e cruzamentos deixam de funcionar.\nRisco quando ligado: a frequência dos valores fica visível.',
+consistent_locked:'Consistência sempre ligada: é necessária para reverter.',
+short_policy:'Valores curtos',short_count:n=>`${n} valor(es) da amostra têm menos de 1 milhão de possibilidades (ex.: “ana”).`,sp_cifrar:'Cifrar mesmo assim (reversível, proteção fraca)',sp_redigir:'Redigir (seguro, não reversível)',
+tip_short:'A coluna passa no limite, mas alguns valores são curtos.\nCifrá-los mantém a reversibilidade, com proteção fraca.\nRedigi-los é seguro, mas eles não poderão ser revertidos.\nO relatório informa quantos foram afetados.',
+before:'Antes',after:'Depois',both:'Lado a lado',
+run_title:'Executar',run_btn:'Executar tratamento',run_btn_short:'Executar',running:'Processando…',
+out_folder:'Pasta de destino',out_name:'Nome do arquivo de saída',suffix:'tratado',
+recipe_note:'Também será gravada uma receita (receita.toml) com a configuração — sem chave e sem dados originais. Ela é necessária para reverter.',
+key_mode:'Chave da cifragem reversível',tip_key:'Uma única chave cobre toda a execução.\nEla não é gravada em lugar algum: guarde-a você.',key_gen:'Gerar chave aleatória (recomendado)',key_pass:'Usar uma senha',pass_ph:'Senha longa (16+ caracteres)',pass_warn:'Use uma senha longa (16+ caracteres). Senhas curtas podem ser quebradas por força bruta.',
+no_crypto:'Nenhuma coluna usa cifragem reversível — não há chave a guardar.',err_pass:'Digite a senha.',
+key_title:'Guarde esta chave agora',key_body:'Ela não será gravada em lugar algum e não será exibida de novo. Sem ela, não é possível reverter.',copy:'Copiar',copied:'Copiada. Será apagada da área de transferência em 30 s.',key_done:'Guardei a chave',
+report_title:'Relatório',rep_saved:f=>`Arquivos gravados em ${f}`,recipe_file:'receita.toml',recipe_note2:'configuração reutilizável, sem chave e sem dados originais.',
+col:'Coluna',rep_changed:'Valores alterados',rep_nulls:'Nulos mantidos',rep_notes:'Observações',rep_short_c:n=>`${n} valores curtos cifrados (proteção fraca)`,rep_short_r:n=>`${n} valores curtos redigidos (não reversíveis)`,rep_rev:'reversível com a chave',rep_losses:'Perdas no .xlsx',
+rep_novalues:'O relatório nunca contém valores dos dados — só nomes de colunas e contagens.',no_report:'Execute um tratamento para ver o relatório.',
+save_recipe:'Salvar receita como…',load_recipe:'Carregar receita…',new_run:'Ajustar e executar de novo',toast_recipe_saved:'(protótipo) Receita salva.',proto_nofs:'(protótipo) Use os arquivos de exemplo abaixo.',
+rev_title:'Reverter',rev_hint:'Recupera os valores originais das colunas com cifragem reversível, usando a receita e a chave (ou senha).',rev_file:'Arquivo tratado',rev_recipe:'Receita',rev_key:'Chave ou senha',rev_btn:'Reverter',
+rev_ok:f=>`Revertido com sucesso. Gravado como ${f}.`,restored:'restaurado',rev_err:'Chave ou senha incorreta. Nada foi gravado.',rev_norec:'Selecione o arquivo tratado e a receita.',rev_yes:'recuperável',rev_no:'não recuperável',
+rev_demo:'Protótipo: execute antes um tratamento com cifragem reversível, ou use a chave “demo”.',
+tab_col:'Coluna',tab_run:'Saída e chave',tab_report:'Relatório',pick_col:'Selecione uma coluna na lista ou na tabela.',
+sample_note:n=>`amostra · ${n} linhas no arquivo`,
+st_treated:'colunas tratadas',st_blocked:'bloqueadas p/ cifra reversível',st_xlsx:'.xlsx perde formatação',
+show_after:'Mostrar depois',c_hero:'Blinde a PII sem mexer no resto.',back:'Voltar',next:'Avançar'
+},en:{
+steps:['Open','Preview','Configure','Run','Report'],
+mode_treat:'Treat',mode_revert:'Revert',night_mode:'Night mode',light_mode:'Light mode',theme:'Theme',lang:'Language',
+open_title:'Open files',open_hint:'CSV, TSV, Parquet or XLSX. Several files can be treated together, with the same key and the same consistency.',
+drop:'Drag files here or',browse:'Browse…',sample_files:'Sample files (fictitious)',add:'Add',remove:'Remove',
+rows:'rows',cols:'columns',sheets:'sheets',files:'Files',
+xlsx_warn_title:'Rewriting the .xlsx loses:',xlsx_keep:'Values, types, all sheets and number/date formats are kept.',xlsx_ack:'Got it — continue with the .xlsx',
+tip_xlsx:'No Rust library edits an .xlsx in place: the file is rewritten from scratch.\nIf formatting matters, convert the file yourself first (e.g. to .csv or .parquet).',
+loss_colors:'Cell colours and styles',loss_formulas:'Formulas (saved as computed value)',loss_charts:'Charts',loss_cond:'Conditional formatting',
+preview_title:'Preview',preview_hint:'Columns suspected of holding PII are pre-selected. The decision is always yours: tick or untick what to treat.',
+pii_name:'person name',pii_cpf:'CPF pattern',pii_birth:'birth date',pii_email:'e-mail pattern',pii_pattern:'fixed-pattern identifier',pii_why:'Flagged as suspicious:',
+type_text:'text',type_int:'integer',type_float:'decimal',type_date:'date',null:'null',
+config_title:'Configure',config_hint:'Pick the technique and parameters for each selected column. “Before → after” uses the first 3 rows.',config_other:'To treat other columns, tick them in Preview.',
+treat_col:'Treat this column',technique:'Technique',treat:'treat',close:'Close',
+tech_redacao:'Redaction',tech_embaralhamento:'Row shuffle',tech_ruido:'Noise injection',tech_temperar:'Tempering',tech_substituicao:'Rule-based substitution',tech_cifra_rev:'Reversible encryption',tech_cifra_irrev:'Irreversible encryption',
+techs_redacao:'Redact',techs_embaralhamento:'Shuffle',techs_ruido:'Noise',techs_temperar:'Temper',techs_substituicao:'Substitute',techs_cifra_rev:'Cipher ↺',techs_cifra_irrev:'Cipher ✕',
+tip_redacao:'Replaces every letter and digit with a fixed symbol, keeping length and punctuation.\nNumbers and dates: fixed value or null.',
+tip_embaralhamento:'Permutes the column values across rows.\nMean, distribution and counts stay identical; the link to the rest of the row is lost. Nulls stay in place.',
+tip_ruido:'Adds a random offset to each value.\nType is preserved (integers stay integers) and optional bounds avoid impossible values.',
+tip_temperar:'Directed noise: reduce precision, rescale spread around the mean, or apply a weight.',
+tip_substituicao:'Replaces with a plausible fictitious value built from rules. Irreversible.\nGenerated CPF/CNPJ always have wrong check digits: never valid documents.',
+tip_cifra_rev:'Format-preserving encryption (FF1, NIST). Whoever holds the key recovers the original in Revert mode.\nThe key is never stored.',
+tip_cifra_irrev:'Same cipher, with a random key discarded at the end. Nobody can revert it.',
+blocked_short:'blocked',blocked_note:'Reversible encryption blocked for this column: most values have fewer than 1 million possibilities.',
+tip_blocked:'With few possible values (e.g. sex, short codes), format-preserving encryption becomes a shuffle of a few pieces and can be broken without the key.\nThreshold: 1 million values (NIST SP 800-38G Rev.1).\nUse substitution, redaction or shuffle.',
+symbol:'Symbol',red_num:'Replace with',red_fixed:'Fixed value',red_null:'Null',fixed_value:'Fixed value',
+shuffle_note:'No parameters. Non-null values are permuted across rows.',
+noise_mode:'Intensity',nm_pct:'Percentage (±%)',nm_abs:'Absolute (±)',nm_sd:'Standard deviation (normal)',nm_abs_d:'Absolute (± days)',nm_sd_d:'Standard deviation (days)',value:'Value',min:'Min',max:'Max',limits:'Bounds (optional)',
+temper_form:'Form',tf_precisao:'Reduce precision',tf_dispersao:'Rescale spread',tf_peso:'Apply weight',round_to:'Round to multiples of',trunc_to:'Truncate date to',tr_mes:'month (day 01)',tr_ano:'year (Jan 1)',factor:'Factor',
+tip_dispersao:'Pulls values toward (factor < 1) or away from (factor > 1) the mean. The mean is kept; the standard deviation changes.',
+sub_kind:'Substitute type',sk_nome:'Person name',sk_cpf:'CPF',sk_cnpj:'CNPJ',sk_mascara:'Custom mask',
+tip_nome:'Keeps number of parts, particles (da, de, Dr.), casing, accents and first-name gender.',
+mask:'Mask',suggest:'Suggest from data',
+tip_mask:'#   digit\nA   uppercase letter\na   lowercase letter\n*   letter or digit\n[ABC] or [A-F]   one character from the set\n\\#   a literal #\nAny other character is literal.\nE.g. record number → #######A',
+mask_off:'Values that don’t fit the mask are treated character by character (quirks preserved).',
+consistent:'Consistent',
+tip_consistent:'On: the same value always becomes the same substitute, within this run and across its files. Counts and joins keep working.\nOff: each occurrence gets an independent substitute — safer, but counts and joins stop working.\nRisk when on: value frequencies remain visible.',
+consistent_locked:'Consistency always on: required to revert.',
+short_policy:'Short values',short_count:n=>`${n} sample value(s) have fewer than 1 million possibilities (e.g. “ana”).`,sp_cifrar:'Encrypt anyway (reversible, weak protection)',sp_redigir:'Redact (safe, not reversible)',
+tip_short:'The column passes the threshold, but some values are short.\nEncrypting them keeps reversibility, with weak protection.\nRedacting them is safe, but they can’t be reverted.\nThe report says how many were affected.',
+before:'Before',after:'After',both:'Side by side',
+run_title:'Run',run_btn:'Run treatment',run_btn_short:'Run',running:'Processing…',
+out_folder:'Destination folder',out_name:'Output file name',suffix:'treated',
+recipe_note:'A recipe (receita.toml) with the configuration will also be saved — no key, no original data. It is required to revert.',
+key_mode:'Reversible encryption key',tip_key:'A single key covers the whole run.\nIt is not stored anywhere: keep it yourself.',key_gen:'Generate a random key (recommended)',key_pass:'Use a passphrase',pass_ph:'Long passphrase (16+ characters)',pass_warn:'Use a long passphrase (16+ characters). Short ones can be brute-forced.',
+no_crypto:'No column uses reversible encryption — there is no key to keep.',err_pass:'Type the passphrase.',
+key_title:'Save this key now',key_body:'It is not stored anywhere and will not be shown again. Without it, reverting is impossible.',copy:'Copy',copied:'Copied. It will be cleared from the clipboard in 30 s.',key_done:'I saved the key',
+report_title:'Report',rep_saved:f=>`Files saved to ${f}`,recipe_file:'receita.toml',recipe_note2:'reusable configuration, no key and no original data.',
+col:'Column',rep_changed:'Values changed',rep_nulls:'Nulls kept',rep_notes:'Notes',rep_short_c:n=>`${n} short values encrypted (weak protection)`,rep_short_r:n=>`${n} short values redacted (not reversible)`,rep_rev:'reversible with the key',rep_losses:'.xlsx losses',
+rep_novalues:'The report never contains data values — only column names and counts.',no_report:'Run a treatment to see the report.',
+save_recipe:'Save recipe as…',load_recipe:'Load recipe…',new_run:'Adjust and run again',toast_recipe_saved:'(prototype) Recipe saved.',proto_nofs:'(prototype) Use the sample files below.',
+rev_title:'Revert',rev_hint:'Recovers the original values of reversibly encrypted columns, using the recipe and the key (or passphrase).',rev_file:'Treated file',rev_recipe:'Recipe',rev_key:'Key or passphrase',rev_btn:'Revert',
+rev_ok:f=>`Reverted successfully. Saved as ${f}.`,restored:'restored',rev_err:'Wrong key or passphrase. Nothing was written.',rev_norec:'Select the treated file and the recipe.',rev_yes:'recoverable',rev_no:'not recoverable',
+rev_demo:'Prototype: run a treatment with reversible encryption first, or use the key “demo”.',
+tab_col:'Column',tab_run:'Output & key',tab_report:'Report',pick_col:'Select a column in the list or the table.',
+sample_note:n=>`sample · ${n} rows in file`,
+st_treated:'columns treated',st_blocked:'blocked for reversible cipher',st_xlsx:'.xlsx loses formatting',
+show_after:'Show after',c_hero:'Shield the PII, leave the rest alone.',back:'Back',next:'Next'
+}};
+
+/* ======================= estado ======================= */
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const qs=new URLSearchParams(location.search);
+const state={
+  variant:['A','B','C'].includes(qs.get('variant'))?qs.get('variant'):'A',
+  lang:LS.get('piiveil-lang')||(((navigator.language||'pt')+'').toLowerCase().startsWith('pt')?'pt':'en'),
+  theme:LS.get('piiveil-theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'),
+  mode:'treat',step:0,files:[],xlsxAck:false,active:null,sel:null,cfg:{},
+  out:{folder:'',names:{}},keyMode:'gen',password:'',running:false,progress:0,report:null,
+  key:null,keyModal:false,copied:false,lastKey:null,lastPassword:null,err:null,toast:null,
+  rev:{file:'',recipe:false,key:'',result:null},open:{},
+  bTab:'col',bView:'after',showAfter:true,cView:null,cPop:null,cPopX:200
+};
+function t(k,...a){const d=I18N[state.lang]||I18N.pt;const v=(k in d)?d[k]:(k in I18N.pt?I18N.pt[k]:k);return typeof v==='function'?v(...a):v;}
+
+/* ======================= simulações das técnicas ======================= */
+const U='ABCDEFGHIJKLMNOPQRSTUVWXYZ',L='abcdefghijklmnopqrstuvwxyz',D='0123456789';
+function h(s){let x=2166136261;for(const c of String(s)){x^=c.codePointAt(0);x=Math.imul(x,16777619)>>>0;}return x;}
+function rng(seed){let a=seed>>>0;return()=>{a=(a+0x6D2B79F5)>>>0;let q=a;q=Math.imul(q^q>>>15,q|1);q^=q+Math.imul(q^q>>>7,q|61);return((q^q>>>14)>>>0)/4294967296;};}
+function pick(set,r){return set[Math.floor(r()*set.length)];}
+function gauss(r){return Math.sqrt(-2*Math.log(r()||1e-9))*Math.cos(2*Math.PI*r());}
+function stripAcc(s){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
+function classPreserve(s,r){let o='';for(const ch of s){if(/[0-9]/.test(ch))o+=pick(D,r);else if(/\p{Lu}/u.test(ch))o+=pick(U,r);else if(/\p{Ll}/u.test(ch))o+=pick(L,r);else o+=ch;}return o;}
+function redactText(s,sym){return s.replace(/[\p{L}\p{N}]/gu,sym||'*');}
+function domainOf(s){let d=1;for(const ch of String(s)){if(/[0-9]/.test(ch))d*=10;else if(/\p{L}/u.test(ch))d*=26;if(d>1e12)break;}return d;}
+function fakeName(s,r){const acc=/[À-ÿ]/.test(s);let first=true;return s.split(/(\s+)/).map(tok=>{if(!tok.trim())return tok;const low=tok.toLowerCase();if(PARTICLES.has(low))return tok;let n;if(first){first=false;n=pick(/a$/.test(stripAcc(low))?FIRST_F:FIRST_M,r);}else n=pick(LAST,r);if(!acc)n=stripAcc(n);if(tok===tok.toUpperCase()&&tok!==tok.toLowerCase())return n.toUpperCase();if(tok===tok.toLowerCase())return n.toLowerCase();return n;}).join('');}
+function parseMask(m){const toks=[];for(let i=0;i<m.length;i++){const ch=m[i];if(ch==='\\'&&i+1<m.length)toks.push({lit:m[++i]});else if(ch==='#')toks.push({set:D});else if(ch==='A')toks.push({set:U});else if(ch==='a')toks.push({set:L});else if(ch==='*')toks.push({set:U+L+D});else if(ch==='['){const j=m.indexOf(']',i);if(j<0){toks.push({lit:ch});continue;}const b=m.slice(i+1,j);let set='';for(let k=0;k<b.length;k++){if(b[k+1]==='-'&&k+2<b.length){for(let c=b.charCodeAt(k);c<=b.charCodeAt(k+2);c++)set+=String.fromCharCode(c);k+=2;}else set+=b[k];}toks.push({set:set||'?'});i=j;}else toks.push({lit:ch});}return toks;}
+function applyMask(s,m,r){const toks=parseMask(m);if([...s].length!==toks.length)return classPreserve(s,r);return toks.map(k=>k.lit!==undefined?k.lit:pick(k.set,r)).join('');}
+function suggestMask(vals){const ss=vals.filter(v=>v!=null).map(String);if(!ss.length)return'';const lens={};ss.forEach(s=>lens[s.length]=(lens[s.length]||0)+1);const n=+Object.entries(lens).sort((a,b)=>b[1]-a[1])[0][0];const same=ss.filter(s=>s.length===n);let m='';for(let i=0;i<n;i++){const cs=same.map(s=>s[i]);if(cs.every(c=>c===cs[0])&&!/[0-9A-Za-z]/.test(cs[0]))m+='#Aa*[\\'.includes(cs[0])?'\\'+cs[0]:cs[0];else if(cs.every(c=>/[0-9]/.test(c)))m+='#';else if(cs.every(c=>/[A-Z]/.test(c)))m+='A';else if(cs.every(c=>/[a-z]/.test(c)))m+='a';else m+='*';}return m;}
+function toDays(s){return Math.floor(Date.parse(s+'T00:00:00Z')/864e5);}
+function fromDays(d){return new Date(d*864e5).toISOString().slice(0,10);}
+function roundT(x,T){return T==='int'?Math.round(x):Math.round(x*100)/100;}
+function clampOpt(x,mn,mx){if(mn!==''&&mn!=null&&!isNaN(+mn))x=Math.max(x,+mn);if(mx!==''&&mx!=null&&!isNaN(+mx))x=Math.min(x,+mx);return x;}
+
+function colStats(fid,ci){const f=FILES[fid],col=f.cols[ci];const ss=f.rows.map(r=>r[ci]).filter(v=>v!=null).map(String);const short=ss.filter(s=>domainOf(s)<1e6).length;const eligible=TECH.cifra_rev.includes(col.type);return{short,blocked:eligible&&short>ss.length/2,n:ss.length};}
+
+function transformCol(fid,ci){
+  const f=FILES[fid],col=f.cols[ci],c=state.cfg[fid][col.name],T=col.type,vals=f.rows.map(r=>r[ci]);
+  if(!c.on)return vals.slice();
+  switch(c.tech){
+    case 'redacao':return vals.map(v=>v==null?v:T==='text'?redactText(String(v),c.symbol):(c.redNum==='null'?null:(T==='date'?c.redFixed:(Number(c.redFixed)||0))));
+    case 'embaralhamento':{const idx=vals.map((v,i)=>v==null?-1:i).filter(i=>i>=0);const pool=idx.map(i=>vals[i]);const r=rng(h(fid+col.name+'shuf'));for(let i=pool.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}const out=vals.slice();idx.forEach((i,k)=>out[i]=pool[k]);return out;}
+    case 'ruido':return vals.map((v,i)=>{if(v==null)return v;const r=rng(h(fid+col.name+'n'+i));const u=r()*2-1;const val=+c.noiseVal||0;if(T==='date'){const d=c.noiseMode==='sd'?gauss(r)*val:u*val;return fromDays(toDays(v)+Math.round(d));}let x=c.noiseMode==='pct'?v*(1+u*val/100):c.noiseMode==='abs'?v+u*val:v+gauss(r)*val;return roundT(clampOpt(x,c.min,c.max),T);});
+    case 'temperar':{
+      if(c.temperForm==='precisao')return vals.map(v=>v==null?v:T==='date'?(c.trunc==='ano'?v.slice(0,4)+'-01-01':v.slice(0,7)+'-01'):roundT(Math.round(v/(+c.step||1))*(+c.step||1),T));
+      const nums=vals.filter(v=>v!=null).map(v=>T==='date'?toDays(v):v);const mean=nums.reduce((a,b)=>a+b,0)/(nums.length||1);const fct=+c.factor||0;
+      return vals.map(v=>{if(v==null)return v;const x=T==='date'?toDays(v):v;const y=c.temperForm==='dispersao'?mean+(x-mean)*fct:x*fct;return T==='date'?fromDays(Math.round(y)):roundT(y,T);});}
+    case 'substituicao':return vals.map((v,i)=>{if(v==null)return v;const s=String(v);const r=rng(h('sub|'+c.subKind+'|'+s+(c.consistent?'':'#'+fid+i)));if(c.subKind==='nome')return fakeName(s,r);if(c.subKind==='mascara'&&c.mask)return applyMask(s,c.mask,r);return classPreserve(s,r);});
+    case 'cifra_rev':return vals.map(v=>{if(v==null)return v;const s=String(v);if(c.shortPolicy==='redigir'&&domainOf(s)<1e6)return redactText(s,'*');const o=classPreserve(s,rng(h('rev|'+(state.lastKey||state.lastPassword||'preview')+'|'+s)));return T==='int'?Number(o):o;});
+    case 'cifra_irrev':return vals.map((v,i)=>{if(v==null)return v;const s=String(v);const o=classPreserve(s,rng(h('irr|'+s+(c.consistent?'':'#'+fid+i))));return T==='int'?Number(o):o;});
+  }
+  return vals.slice();
+}
+
+/* ======================= helpers de estado ======================= */
+function defaultCfg(col){
+  const c={on:!!col.pii,tech:col.type==='text'?'redacao':'ruido',symbol:'*',redNum:'fixed',redFixed:col.type==='date'?'1900-01-01':'0',
+    noiseMode:col.type==='date'?'abs':'pct',noiseVal:col.type==='date'?10:5,min:'',max:'',temperForm:'precisao',step:col.type==='int'?5:100,trunc:'mes',factor:0.5,
+    subKind:'nome',mask:'',consistent:true,shortPolicy:'cifrar'};
+  if(col.pii==='name'){c.tech='substituicao';c.subKind='nome';}
+  if(col.pii==='cpf'){c.tech='substituicao';c.subKind='cpf';}
+  if(col.pii==='birth'){c.tech='temperar';c.temperForm='precisao';c.trunc='mes';}
+  if(col.pii==='email'){c.tech='redacao';}
+  if(col.pii==='pattern'){c.tech='cifra_rev';}
+  return c;
+}
+function firstPii(fid){if(!fid)return null;const f=FILES[fid];return(f.cols.find(c=>c.pii)||f.cols[0]).name;}
+function addFile(fid){if(state.files.includes(fid))return;state.files.push(fid);state.cfg[fid]={};FILES[fid].cols.forEach(col=>state.cfg[fid][col.name]=defaultCfg(col));if(!state.active){state.active=fid;state.sel=firstPii(fid);}state.report=null;}
+function hasXlsx(){return state.files.some(f=>FILES[f].fmt==='xlsx');}
+function anyTreated(){return state.files.some(fid=>Object.values(state.cfg[fid]).some(c=>c.on));}
+function treatedCount(){return state.files.reduce((n,fid)=>n+Object.values(state.cfg[fid]).filter(c=>c.on).length,0);}
+function blockedCount(){return state.files.reduce((n,fid)=>n+FILES[fid].cols.filter((c,ci)=>colStats(fid,ci).blocked).length,0);}
+function needsKey(){return state.files.some(fid=>FILES[fid].cols.some(col=>{const c=state.cfg[fid][col.name];return c.on&&c.tech==='cifra_rev';}));}
+function defName(fid){const i=fid.lastIndexOf('.');return fid.slice(0,i)+'_'+t('suffix')+fid.slice(i);}
+function maxStep(){if(!state.files.length)return 0;if(hasXlsx()&&!state.xlsxAck)return 0;if(!anyTreated())return 1;return state.report?4:3;}
+function fmtN(n){return n.toLocaleString(state.lang==='pt'?'pt-BR':'en-US');}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function fmt(v,T){if(v==null)return`<span class="null">${t('null')}</span>`;if(T==='float')return esc(Number(v).toFixed(2));return esc(v);}
+function tip(text){return`<span class="tip" tabindex="0" data-tip="${esc(text)}">?</span>`;}
+function genKey(){const b=new Uint8Array(32);(globalThis.crypto&&crypto.getRandomValues?crypto.getRandomValues(b):b.forEach((x,i)=>b[i]=Math.random()*256|0));return[...b].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase().match(/.{8}/g).join('-');}
+function buildReport(){return state.files.map(fid=>{const f=FILES[fid];const scale=f.totalRows/f.rows.length;const cols=f.cols.map((col,ci)=>{const c=state.cfg[fid][col.name];if(!c.on)return null;const vals=f.rows.map(r=>r[ci]);const nn=vals.filter(v=>v!=null).length;const st=colStats(fid,ci);return{name:col.name,tech:c.tech,changed:Math.round(nn*scale),nulls:Math.round((vals.length-nn)*scale),short:c.tech==='cifra_rev'?Math.round(st.short*scale):0,shortPolicy:c.shortPolicy};}).filter(Boolean);return{fid,out:state.out.names[fid]||defName(fid),cols,losses:f.losses||null};});}
+function recipeCols(){if(state.files.length)return state.files.flatMap(fid=>FILES[fid].cols.filter(col=>state.cfg[fid][col.name].on).map(col=>({name:col.name,tech:state.cfg[fid][col.name].tech})));return FILES['pacientes.csv'].cols.filter(c=>c.pii).map(c=>({name:c.name,tech:defaultCfg(c).tech}));}
+
+/* ======================= peças compartilhadas ======================= */
+function prefs(){return`<select class="lang" data-bind="lang" aria-label="${t('lang')}"><option value="pt" ${state.lang==='pt'?'selected':''}>PT</option><option value="en" ${state.lang==='en'?'selected':''}>EN</option></select><button class="btn ghost" data-act="theme" title="${t('theme')}">${state.theme==='dark'?'☀ '+t('light_mode'):'☾ '+t('night_mode')}</button>`;}
+function modeTabs(){return`<div class="seg"><button data-act="mode" data-m="treat" class="${state.mode==='treat'?'on':''}">${t('mode_treat')}</button><button data-act="mode" data-m="revert" class="${state.mode==='revert'?'on':''}">${t('mode_revert')}</button></div>`;}
+function sel(bind,cur,opts){return`<select data-bind="${bind}">${opts.map(([v,l,dis])=>`<option value="${v}" ${cur===v?'selected':''} ${dis?'disabled':''}>${l}</option>`).join('')}</select>`;}
+
+function colForm(fid,ci){
+  const f=FILES[fid],col=f.cols[ci],c=state.cfg[fid][col.name],st=colStats(fid,ci),T=col.type;
+  const b=k=>`cfg|${fid}|${col.name}|${k}`;
+  const techs=Object.keys(TECH).filter(k=>TECH[k].includes(T)).map(k=>[k,t('tech_'+k)+(k==='cifra_rev'&&st.blocked?' — '+t('blocked_short'):''),k==='cifra_rev'&&st.blocked]);
+  const consToggle=`<label class="row"><input type="checkbox" data-bind="${b('consistent')}" ${c.consistent?'checked':''}> ${t('consistent')} ${tip(t('tip_consistent'))}</label>`;
+  let p='';
+  switch(c.tech){
+    case 'redacao':p=T==='text'?`<label class="field"><span>${t('symbol')}</span><input type="text" maxlength="1" style="width:60px" data-bind="${b('symbol')}" value="${esc(c.symbol)}"></label>`
+      :`<label class="field"><span>${t('red_num')}</span>${sel(b('redNum'),c.redNum,[['fixed',t('red_fixed')],['null',t('red_null')]])}</label>${c.redNum==='fixed'?`<label class="field"><span>${t('fixed_value')}</span><input type="text" style="width:140px" data-bind="${b('redFixed')}" value="${esc(c.redFixed)}"></label>`:''}`;break;
+    case 'embaralhamento':p=`<div class="note">${t('shuffle_note')}</div>`;break;
+    case 'ruido':p=`<div class="grid2"><label class="field"><span>${t('noise_mode')}</span>${sel(b('noiseMode'),c.noiseMode,T==='date'?[['abs',t('nm_abs_d')],['sd',t('nm_sd_d')]]:[['pct',t('nm_pct')],['abs',t('nm_abs')],['sd',t('nm_sd')]])}</label><label class="field"><span>${t('value')}</span><input type="number" data-bind="${b('noiseVal')}" value="${c.noiseVal}"></label></div>${T!=='date'?`<div class="field"><span>${t('limits')}</span><div class="inline"><input type="number" placeholder="${t('min')}" data-bind="${b('min')}" value="${esc(c.min)}"><input type="number" placeholder="${t('max')}" data-bind="${b('max')}" value="${esc(c.max)}"></div></div>`:''}`;break;
+    case 'temperar':p=`<label class="field"><span>${t('temper_form')}</span>${sel(b('temperForm'),c.temperForm,[['precisao',t('tf_precisao')],['dispersao',t('tf_dispersao')]].concat(T==='date'?[]:[['peso',t('tf_peso')]]))}</label>`+
+      (c.temperForm==='precisao'?(T==='date'?`<label class="field"><span>${t('trunc_to')}</span>${sel(b('trunc'),c.trunc,[['mes',t('tr_mes')],['ano',t('tr_ano')]])}</label>`:`<label class="field"><span>${t('round_to')}</span><input type="number" data-bind="${b('step')}" value="${c.step}"></label>`)
+      :`<label class="field"><span>${t('factor')} ${c.temperForm==='dispersao'?tip(t('tip_dispersao')):''}</span><input type="number" step="0.1" data-bind="${b('factor')}" value="${c.factor}"></label>`);break;
+    case 'substituicao':p=`<label class="field"><span>${t('sub_kind')} ${c.subKind==='nome'?tip(t('tip_nome')):''}</span>${sel(b('subKind'),c.subKind,[['nome',t('sk_nome')],['cpf',t('sk_cpf')],['cnpj',t('sk_cnpj')],['mascara',t('sk_mascara')]])}</label>`+
+      (c.subKind==='mascara'?`<label class="field"><span>${t('mask')} ${tip(t('tip_mask'))}</span><div class="inline"><input type="text" style="flex:1;min-width:120px;font-family:ui-monospace,Consolas,monospace" data-bind="${b('mask')}" data-live value="${esc(c.mask)}" placeholder="#######A"><button class="btn sm" data-act="suggest" data-fid="${fid}" data-col="${col.name}">${t('suggest')}</button></div></label><div class="note">${t('mask_off')}</div>`:'')+consToggle;break;
+    case 'cifra_rev':p=`<div class="note">🔒 ${t('consistent_locked')}</div>`+(st.short>0&&!st.blocked?`<fieldset class="field"><legend>${t('short_policy')} ${tip(t('tip_short'))}</legend><div class="note warn">${t('short_count',st.short)}</div><label class="row"><input type="radio" name="sp-${fid}-${col.name}" data-bind="${b('shortPolicy')}" value="cifrar" ${c.shortPolicy==='cifrar'?'checked':''}> ${t('sp_cifrar')}</label><label class="row"><input type="radio" name="sp-${fid}-${col.name}" data-bind="${b('shortPolicy')}" value="redigir" ${c.shortPolicy==='redigir'?'checked':''}> ${t('sp_redigir')}</label></fieldset>`:'');break;
+    case 'cifra_irrev':p=consToggle;break;
+  }
+  const after=transformCol(fid,ci);
+  const sample=f.rows.slice(0,3).map((r,i)=>`<tr><td>${fmt(r[ci],T)}</td><td class="arrow">→</td><td class="aft">${fmt(after[i],T)}</td></tr>`).join('');
+  return`<div class="colform"><div class="cf-head"><strong>${esc(col.name)}</strong><span class="type">${t('type_'+T)}</span>${col.pii?`<span class="pii">PII · ${t('pii_'+col.pii)}</span>`:''}</div>
+  <label class="row"><input type="checkbox" data-bind="${b('on')}" ${c.on?'checked':''}> ${t('treat_col')}</label>
+  ${c.on?`<label class="field"><span>${t('technique')} ${tip(t('tip_'+c.tech))}</span>${sel(b('tech'),c.tech,techs)}</label>${st.blocked?`<div class="note warn inline">${t('blocked_note')} ${tip(t('tip_blocked'))}</div>`:''}${p}
+  <table class="ba"><thead><tr><th>${t('before')}</th><th></th><th>${t('after')}</th></tr></thead><tbody>${sample}</tbody></table>`:''}</div>`;
+}
+
+function xlsxWarn(){if(!hasXlsx())return'';const f=FILES[state.files.find(x=>FILES[x].fmt==='xlsx')];return`<div class="callout warn"><div class="inline"><strong>${t('xlsx_warn_title')}</strong>${tip(t('tip_xlsx'))}</div><ul>${f.losses.map(l=>`<li>${t(l)}</li>`).join('')}</ul><div class="muted small">${t('xlsx_keep')}</div><label class="row"><input type="checkbox" data-bind="xlsxAck" ${state.xlsxAck?'checked':''}> <strong>${t('xlsx_ack')}</strong></label></div>`;}
+
+function openPanel(){
+  const cards=Object.keys(FILES).map(fid=>{const f=FILES[fid],on=state.files.includes(fid);return`<div class="filecard ${on?'loaded':''}"><div class="fc-ico">${f.fmt.toUpperCase()}</div><div class="fc-meta"><strong>${fid}</strong><span>${f.size} · ${fmtN(f.totalRows)} ${t('rows')} · ${f.cols.length} ${t('cols')}${f.sheets?` · ${f.sheets.length} ${t('sheets')}`:''}</span></div>${on?`<button class="btn ghost" data-act="rmfile" data-fid="${fid}">${t('remove')}</button>`:`<button class="btn" data-act="addfile" data-fid="${fid}">${t('add')}</button>`}</div>`;}).join('');
+  return`<h2>${t('open_title')}</h2><p class="muted">${t('open_hint')}</p><div class="drop">${t('drop')} <button class="btn" data-act="toast" data-msg="proto_nofs">${t('browse')}</button></div><h3>${t('sample_files')}</h3>${cards}${xlsxWarn()}`;
+}
+
+function grid(fid,{mode='before',sel=null,checks=false}={}){
+  const f=FILES[fid];const afters=f.cols.map((c,ci)=>transformCol(fid,ci));
+  const head=f.cols.map(col=>{const c=state.cfg[fid][col.name];return`<th class="${sel===col.name?'sel':''} ${c.on?'on':''}" data-act="selcol" data-fid="${fid}" data-col="${col.name}">${checks?`<input type="checkbox" data-bind="cfg|${fid}|${col.name}|on" ${c.on?'checked':''}> `:''}<span class="cn">${esc(col.name)}</span>${col.pii?`<span class="pii" title="${esc(t('pii_'+col.pii))}">PII</span>`:''}<div class="type">${t('type_'+col.type)}</div></th>`;}).join('');
+  const body=f.rows.map((r,ri)=>`<tr>${f.cols.map((col,ci)=>{const on=state.cfg[fid][col.name].on;const cls=(sel===col.name?'sel ':'')+(mode!=='before'&&on?'aft':'');const inner=mode==='both'&&on?`<div class="was">${fmt(r[ci],col.type)}</div><div>${fmt(afters[ci][ri],col.type)}</div>`:fmt(mode==='after'&&on?afters[ci][ri]:r[ci],col.type);return`<td class="${cls}">${inner}</td>`;}).join('')}</tr>`).join('');
+  return`<div class="gridwrap" data-scroll="grid-${fid}"><table class="grid"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+
+function runPanel(){
+  const outs=state.files.map(fid=>`<label class="field"><span>${t('out_name')} — <code>${esc(fid)}</code></span><input type="text" data-bind="outname|${fid}" data-live value="${esc(state.out.names[fid]||'')}" placeholder="${esc(defName(fid))}"></label>`).join('');
+  const key=needsKey()?`<fieldset class="field"><legend>${t('key_mode')} ${tip(t('tip_key'))}</legend><label class="row"><input type="radio" name="km" data-bind="keyMode" value="gen" ${state.keyMode==='gen'?'checked':''}> ${t('key_gen')}</label><label class="row"><input type="radio" name="km" data-bind="keyMode" value="pass" ${state.keyMode==='pass'?'checked':''}> ${t('key_pass')}</label>${state.keyMode==='pass'?`<input type="password" data-bind="password" data-live value="${esc(state.password)}" placeholder="${t('pass_ph')}"><div class="note ${state.password.length<16?'warn':'ok'}">${t('pass_warn')}</div>`:''}</fieldset>`:`<div class="note">${t('no_crypto')}</div>`;
+  const go=state.running?`<div class="progress"><div style="width:${state.progress}%"></div></div><div class="muted">${t('running')} ${state.progress}%</div>`:`<button class="btn primary big" data-act="run">▶ ${t('run_btn')}</button>`;
+  return`<h2>${t('run_title')}</h2><label class="field"><span>${t('out_folder')}</span><div class="inline"><input type="text" style="flex:1;min-width:160px" data-bind="out|folder" data-live value="${esc(state.out.folder)}" placeholder="C:\\Users\\voce\\Documentos\\tratados"><button class="btn" data-act="browse">${t('browse')}</button></div></label>${outs}<div class="note">${t('recipe_note')}</div>${key}${state.err?`<div class="callout err">${t(state.err)}</div>`:''}${go}`;
+}
+
+function reportPanel(){
+  const R=state.report;if(!R)return`<p class="muted">${t('no_report')}</p>`;
+  const items=R.map(r=>`<section><h3>${esc(r.out)} <span class="muted small">← ${esc(r.fid)}</span></h3><table class="simple"><thead><tr><th>${t('col')}</th><th>${t('technique')}</th><th>${t('rep_changed')}</th><th>${t('rep_nulls')}</th><th>${t('rep_notes')}</th></tr></thead><tbody>${r.cols.map(c=>`<tr><td><code>${esc(c.name)}</code></td><td>${t('tech_'+c.tech)}</td><td>${fmtN(c.changed)}</td><td>${fmtN(c.nulls)}</td><td>${c.short?(c.shortPolicy==='cifrar'?t('rep_short_c',fmtN(c.short)):t('rep_short_r',fmtN(c.short))):(c.tech==='cifra_rev'?t('rep_rev'):'—')}</td></tr>`).join('')}</tbody></table>${r.losses?`<div class="callout warn"><strong>${t('rep_losses')}</strong><ul>${r.losses.map(l=>`<li>${t(l)}</li>`).join('')}</ul></div>`:''}</section>`).join('');
+  return`<h2>${t('report_title')}</h2><div class="callout ok">✓ ${t('rep_saved',esc(state.out.folder))}</div><p><code>${t('recipe_file')}</code> — ${t('recipe_note2')}</p>${items}<p class="muted small">🔒 ${t('rep_novalues')}</p><div class="inline"><button class="btn" data-act="toast" data-msg="toast_recipe_saved">${t('save_recipe')}</button><button class="btn ghost" data-act="newrun">${t('new_run')}</button></div>`;
+}
+
+function revertPanel(){
+  const R=state.rev;const opts=[...(state.report?state.report.map(r=>r.out):[]),'pacientes_'+t('suffix')+'.csv'].filter((v,i,a)=>a.indexOf(v)===i);
+  const cols=R.recipe?recipeCols():[];
+  return`<h2>↺ ${t('rev_title')}</h2><p class="muted">${t('rev_hint')}</p>
+  <label class="field"><span>${t('rev_file')}</span>${sel('rev|file',R.file,[['','—']].concat(opts.map(o=>[o,esc(o)])))}</label>
+  <div class="field"><span>${t('rev_recipe')}</span><div class="inline"><button class="btn" data-act="revrecipe">${R.recipe?'✓ '+t('recipe_file'):t('load_recipe')}</button></div></div>
+  ${R.recipe?`<table class="simple"><thead><tr><th>${t('col')}</th><th>${t('technique')}</th><th></th></tr></thead><tbody>${cols.map(c=>`<tr><td><code>${esc(c.name)}</code></td><td>${t('tech_'+c.tech)}</td><td>${c.tech==='cifra_rev'?`<span class="badge ok">${t('rev_yes')}</span>`:`<span class="badge">${t('rev_no')}</span>`}</td></tr>`).join('')}</tbody></table>`:''}
+  <label class="field"><span>${t('rev_key')}</span><input type="password" data-bind="rev|key" data-live value="${esc(R.key)}" placeholder="XXXXXXXX-XXXXXXXX-…"></label>
+  ${!state.lastKey&&!state.lastPassword?`<div class="note">${t('rev_demo')}</div>`:''}
+  <button class="btn primary" data-act="revrun">${t('rev_btn')}</button>
+  ${R.result==='ok'?`<div class="callout ok">✓ ${t('rev_ok',esc(R.file.replace(/_(tratado|treated)/,'_'+t('restored'))))}</div>`:''}
+  ${R.result==='err'?`<div class="callout err">${t('rev_err')}</div>`:''}${R.result==='norec'?`<div class="callout err">${t('rev_norec')}</div>`:''}`;
+}
+
+function keyModal(){if(!state.keyModal)return'';return`<div class="overlay"><div class="modal"><h2>🔑 ${t('key_title')}</h2><p>${t('key_body')}</p><code class="key">${state.key}</code><div class="inline"><button class="btn" data-act="copykey">${t('copy')}</button>${state.copied?`<span class="muted small">${t('copied')}</span>`:''}</div><p></p><button class="btn primary" data-act="keydone">${t('key_done')}</button></div></div>`;}
+function statusLine(){return[`<span><b>${treatedCount()}</b> ${t('st_treated')}</span>`,`<span><b>${blockedCount()}</b> ${t('st_blocked')}</span>`].concat(hasXlsx()?[`<span>⚠ ${t('st_xlsx')}</span>`]:[]).join('');}
+
+/* ======================= Variante A — assistente ======================= */
+function renderA(){
+  const top=`<header class="a-top"><div class="brand">pii<span>·</span>veil</div>${modeTabs()}<div class="sp"></div>${prefs()}</header>`;
+  if(state.mode==='revert')return`<div class="vA">${top}<main class="a-main" style="margin-top:20px"><section class="card">${revertPanel()}</section></main></div>`;
+  const max=maxStep();
+  const nav=`<ol class="a-steps">${t('steps').map((s,i)=>`<li class="${i===state.step?'cur':''} ${i<state.step?'done':''} ${i>max?'lock':''}" ${i<=max?`data-act="step" data-i="${i}"`:''}><span class="n">${i<state.step?'✓':i+1}</span>${s}</li>`).join('')}</ol>`;
+  let body='';
+  if(state.step===0)body=openPanel();
+  else if(state.step===1){const pii=FILES[state.active].cols.filter(c=>c.pii);body=`<h2>${t('preview_title')}</h2><p class="muted">${t('preview_hint')}</p>${state.files.length>1?`<div class="tabs">${state.files.map(f=>`<button data-act="active" data-fid="${f}" class="${f===state.active?'on':''}">${esc(f)}</button>`).join('')}</div>`:''}${grid(state.active,{checks:true})}<div class="legend"><span>${t('pii_why')}</span>${pii.map(c=>`<span><code>${esc(c.name)}</code> — ${t('pii_'+c.pii)}</span>`).join('')}</div>`;}
+  else if(state.step===2)body=`<h2>${t('config_title')}</h2><p class="muted">${t('config_hint')}</p>${state.files.map(fid=>`<h3 class="fgroup">${esc(fid)}</h3>${FILES[fid].cols.map((col,ci)=>{const c=state.cfg[fid][col.name];if(!c.on)return'';const k=fid+'|'+col.name;const open=state.open[k]!==false;return`<details class="acc" ${open?'open':''}><summary data-act="acc" data-k="${esc(k)}"><span class="chev">${open?'▾':'▸'}</span><strong>${esc(col.name)}</strong><span class="type">${t('type_'+col.type)}</span>${col.pii?'<span class="pii">PII</span>':''}<span class="sp"></span><span class="chip">${t('tech_'+c.tech)}</span></summary>${colForm(fid,ci)}</details>`;}).join('')}`).join('')}<p class="muted small">${t('config_other')}</p>`;
+  else if(state.step===3)body=runPanel();
+  else body=reportPanel();
+  const foot=state.step<=2?`<footer class="a-nav"><button class="btn ghost" data-act="step" data-i="${state.step-1}" ${state.step===0?'disabled':''}>← ${t('back')}</button><button class="btn primary" data-act="step" data-i="${state.step+1}" ${state.step+1<=max?'':'disabled'}>${t('next')} →</button></footer>`:state.step===3&&!state.running?`<footer class="a-nav"><button class="btn ghost" data-act="step" data-i="2">← ${t('back')}</button><span></span></footer>`:'';
+  return`<div class="vA">${top}${nav}<main class="a-main"><section class="card">${body}</section>${foot}</main></div>`;
+}
+
+/* ======================= Variante B — bancada ======================= */
+function renderB(){
+  const top=`<header class="b-top"><div class="brand">pii<span>·</span>veil</div>${modeTabs()}<div class="sp"></div>${state.mode==='treat'&&state.files.length?`<button class="btn primary" data-act="btab" data-tab="run">▶ ${t('run_btn_short')}</button>`:''}${prefs()}</header>`;
+  if(state.mode==='revert')return`<div class="vB">${top}<div class="b-body one"><main class="b-center pad">${revertPanel()}</main></div></div>`;
+  if(!state.files.length)return`<div class="vB">${top}<div class="b-body one"><main class="b-center empty">${openPanel()}</main></div></div>`;
+  const left=`<aside class="b-left" data-scroll="bleft"><div class="b-sec">${t('files')}</div>${state.files.map(fid=>`<div class="b-file ${fid===state.active?'on':''}"><div class="b-fname" data-act="active" data-fid="${fid}">▾ ${esc(fid)}<button class="x" data-act="rmfile" data-fid="${fid}" title="${t('remove')}">×</button></div><ul>${FILES[fid].cols.map(col=>{const c=state.cfg[fid][col.name];return`<li class="${state.sel===col.name&&fid===state.active?'sel':''}" data-act="selcol" data-fid="${fid}" data-col="${col.name}"><input type="checkbox" data-bind="cfg|${fid}|${col.name}|on" ${c.on?'checked':''}><span>${esc(col.name)}</span>${col.pii?'<i class="dot" title="PII"></i>':''}<span class="tl">${c.on?t('techs_'+c.tech):''}</span></li>`;}).join('')}</ul></div>`).join('')}<div class="b-add">${Object.keys(FILES).filter(f=>!state.files.includes(f)).map(f=>`<button class="btn sm" data-act="addfile" data-fid="${f}">+ ${f}</button>`).join('')}</div>${state.xlsxAck?'':xlsxWarn()}</aside>`;
+  const center=`<main class="b-center"><div class="tabs">${['before','after','both'].map(v=>`<button data-act="bview" data-v="${v}" class="${state.bView===v?'on':''}">${t(v)}</button>`).join('')}<span class="muted small sp2">${esc(state.active)} · ${t('sample_note',fmtN(FILES[state.active].totalRows))}</span></div>${grid(state.active,{mode:state.bView,sel:state.sel})}</main>`;
+  let insp;
+  if(state.bTab==='col'){const ci=FILES[state.active].cols.findIndex(c=>c.name===state.sel);insp=ci>=0?colForm(state.active,ci):`<p class="muted">${t('pick_col')}</p>`;}
+  else if(state.bTab==='run')insp=runPanel();else insp=reportPanel();
+  const right=`<aside class="b-right"><div class="tabs">${[['col','tab_col'],['run','tab_run'],['report','tab_report']].map(([k,l])=>`<button data-act="btab" data-tab="${k}" class="${state.bTab===k?'on':''}" ${k==='report'&&!state.report?'disabled':''}>${t(l)}</button>`).join('')}</div><div class="b-insp" data-scroll="binsp">${insp}</div></aside>`;
+  return`<div class="vB">${top}<div class="b-body">${left}${center}${right}</div><footer class="b-status">${statusLine().replace(/<\/span><span>/g,'</span> · <span>')}</footer></div>`;
+}
+
+/* ======================= Variante C — planilha ======================= */
+function renderC(){
+  const tabs=state.files.map(fid=>`<button class="ctab ${fid===state.active?'on':''}" data-act="active" data-fid="${fid}"><span class="fmt">${FILES[fid].fmt}</span>${esc(fid)}<span class="x" data-act="rmfile" data-fid="${fid}">×</span></button>`).join('')+(state.files.length?Object.keys(FILES).filter(f=>!state.files.includes(f)).map(f=>`<button class="ctab add" data-act="addfile" data-fid="${f}">+ ${f}</button>`).join(''):'');
+  const top=`<header class="c-cmd"><div class="brand">pii<span>·</span>veil</div><div class="ctabs">${tabs}</div><div class="sp"></div>${state.files.length?`<label class="row small"><input type="checkbox" data-bind="showAfter" ${state.showAfter?'checked':''}> ${t('show_after')}</label>`:''}${prefs()}<button class="btn" data-act="cview" data-v="revert">↺ ${t('mode_revert')}</button>${state.files.length?`<button class="btn primary" data-act="cview" data-v="run" ${hasXlsx()&&!state.xlsxAck?'disabled':''}>▶ ${t('run_btn_short')}</button>`:''}</header>`;
+  let main,strip='';
+  if(!state.files.length)main=`<main class="c-empty"><div class="c-hero"><h1>${t('c_hero')}</h1>${openPanel()}</div></main>`;
+  else{
+    const fid=state.active,f=FILES[fid],afters=f.cols.map((c,ci)=>transformCol(fid,ci));
+    const head=f.cols.map(col=>{const c=state.cfg[fid][col.name];return`<th class="${c.on?'on':''}"><div><span class="cn">${esc(col.name)}</span> ${col.pii?`<span class="pii" title="${esc(t('pii_'+col.pii))}">PII</span>`:''}</div><div class="type">${t('type_'+col.type)}</div><button class="chip ${c.on?'on':''}" data-act="cpop" data-col="${col.name}">${c.on?t('techs_'+c.tech)+' ▾':'+ '+t('treat')}</button></th>`;}).join('');
+    const body=f.rows.map((r,ri)=>`<tr>${f.cols.map((col,ci)=>{const on=state.cfg[fid][col.name].on&&state.showAfter;return on?`<td class="diff"><div class="was">${fmt(r[ci],col.type)}</div><div class="now">${fmt(afters[ci][ri],col.type)}</div></td>`:`<td>${fmt(r[ci],col.type)}</td>`;}).join('')}</tr>`).join('');
+    main=`${hasXlsx()&&!state.xlsxAck?`<div class="c-banner">${xlsxWarn()}</div>`:''}<main class="c-main" data-scroll="cmain"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></main>`;
+    strip=`<footer class="c-strip">${statusLine()}<span class="muted">${t('sample_note',fmtN(f.totalRows))}</span></footer>`;
+  }
+  let pop='';
+  if(state.cPop&&state.active){const ci=FILES[state.active].cols.findIndex(c=>c.name===state.cPop);if(ci>=0)pop=`<div class="c-pop" style="left:${state.cPopX}px">${colForm(state.active,ci)}<div class="inline" style="justify-content:flex-end;margin-top:8px"><button class="btn sm" data-act="cpop" data-col="">${t('close')}</button></div></div>`;}
+  const ov=state.cView?`<div class="overlay"><div class="sheet"><button class="close" data-act="cview" data-v="">×</button>${state.cView==='run'?runPanel():state.cView==='report'?reportPanel():revertPanel()}</div></div>`:'';
+  return`<div class="vC">${top}${main}${strip}${pop}${ov}</div>`;
+}
+
+/* ======================= render + eventos ======================= */
+const root=document.getElementById('app');
+function switcher(){return`<div class="proto-switch" role="toolbar"><button data-act="var" data-d="-1" aria-label="anterior">←</button><span><em>PROTÓTIPO</em>${state.variant} · ${VARIANTS[state.variant][state.lang]}</span><button data-act="var" data-d="1" aria-label="próxima">→</button></div>`;}
+function render(){
+  const keep={};if(root.querySelectorAll)root.querySelectorAll('[data-scroll]').forEach(el=>keep[el.dataset.scroll]=[el.scrollTop,el.scrollLeft]);
+  document.documentElement.dataset.theme=state.theme;document.documentElement.lang=state.lang==='pt'?'pt-BR':'en';
+  root.innerHTML=(state.variant==='A'?renderA():state.variant==='B'?renderB():renderC())+keyModal()+(state.toast?`<div class="toast">${esc(state.toast)}</div>`:'')+switcher();
+  if(root.querySelectorAll)root.querySelectorAll('[data-scroll]').forEach(el=>{const k=keep[el.dataset.scroll];if(k){el.scrollTop=k[0];el.scrollLeft=k[1];}});
+}
+const NUMF=new Set(['noiseVal','step','factor']);
+function setBind(p,v){const a=p.split('|');switch(a[0]){
+  case'lang':state.lang=v;LS.set('piiveil-lang',v);break;
+  case'cfg':{let val=v;if(NUMF.has(a[3])){val=parseFloat(v);if(isNaN(val))val=0;}if(a[3]==='symbol'&&!val)val='*';state.cfg[a[1]][a[2]][a[3]]=val;state.report=null;break;}
+  case'out':state.out[a[1]]=v;break;case'outname':state.out.names[a[1]]=v;break;
+  case'keyMode':state.keyMode=v;state.err=null;break;case'password':state.password=v;break;
+  case'rev':state.rev[a[1]]=v;if(a[1]!=='key')state.rev.result=null;break;
+  case'xlsxAck':state.xlsxAck=v;break;case'showAfter':state.showAfter=v;break;}}
+function finishRun(){state.running=false;if(needsKey()){if(state.keyMode==='gen'){state.key=genKey();state.lastKey=state.key;state.lastPassword=null;state.keyModal=true;}else{state.lastPassword=state.password;state.lastKey=null;state.password='';}}
+  state.report=buildReport();if(state.variant==='A')state.step=4;else if(state.variant==='B')state.bTab='report';else state.cView='report';render();}
+function showToast(m){state.toast=m;render();setTimeout(()=>{state.toast=null;render();},2200);}
+const ACT={
+  addfile(d){addFile(d.fid);render();},
+  rmfile(d,e){e.stopPropagation();state.files=state.files.filter(f=>f!==d.fid);delete state.cfg[d.fid];if(state.active===d.fid){state.active=state.files[0]||null;state.sel=firstPii(state.active);}if(!hasXlsx())state.xlsxAck=false;state.report=null;state.cPop=null;if(!state.files.length)state.step=0;render();},
+  theme(){state.theme=state.theme==='dark'?'light':'dark';LS.set('piiveil-theme',state.theme);render();},
+  mode(d){state.mode=d.m;render();},
+  step(d){const i=+d.i;if(i<0||i>maxStep())return;state.step=i;state.err=null;render();},
+  active(d){state.active=d.fid;state.sel=firstPii(d.fid);state.cPop=null;render();},
+  selcol(d){state.active=d.fid;state.sel=d.col;if(state.variant==='B')state.bTab='col';render();},
+  acc(d,e){e.preventDefault();state.open[d.k]=state.open[d.k]===false;render();},
+  suggest(d){const f=FILES[d.fid];const ci=f.cols.findIndex(c=>c.name===d.col);state.cfg[d.fid][d.col].mask=suggestMask(f.rows.map(r=>r[ci]));render();},
+  browse(){state.out.folder='C:\\Users\\voce\\Documentos\\tratados';render();},
+  run(){state.err=null;if(!state.out.folder)state.out.folder='C:\\Users\\voce\\Documentos\\tratados';if(needsKey()&&state.keyMode==='pass'&&!state.password){state.err='err_pass';render();return;}
+    state.running=true;state.progress=0;render();const step=()=>{state.progress=Math.min(100,state.progress+9);if(state.progress<100){render();setTimeout(step,70);}else finishRun();};setTimeout(step,70);},
+  copykey(){try{navigator.clipboard.writeText(state.key);}catch(e){}state.copied=true;setTimeout(()=>{try{navigator.clipboard.writeText('');}catch(e){}},30000);render();},
+  keydone(){state.keyModal=false;state.key=null;state.copied=false;render();},
+  newrun(){state.report=null;state.step=2;state.bTab='col';state.cView=null;render();},
+  toast(d){showToast(t(d.msg));},
+  revrecipe(){state.rev.recipe=true;state.rev.result=null;render();},
+  revrun(){const R=state.rev;if(!R.recipe||!R.file)R.result='norec';else{const k=(R.key||'').trim();R.result=k&&(k===state.lastKey||k===state.lastPassword||k.toLowerCase()==='demo')?'ok':'err';}render();},
+  btab(d){state.bTab=d.tab;render();},
+  bview(d){state.bView=d.v;render();},
+  cview(d){state.cView=d.v||null;state.cPop=null;render();},
+  cpop(d,e){state.cPop=d.col&&state.cPop!==d.col?d.col:null;const w=(typeof innerWidth==='number'?innerWidth:1200);state.cPopX=Math.max(8,Math.min(((e&&e.clientX)||200)-185,w-385));render();},
+  var(d){const ks=['A','B','C'];state.variant=ks[(ks.indexOf(state.variant)+(+d.d)+3)%3];state.cPop=null;try{history.replaceState(null,'','?variant='+state.variant);}catch(e){}render();}
+};
+document.addEventListener('click',e=>{if(e.target.matches&&e.target.matches('input,select,textarea,option,label'))return;const el=e.target.closest&&e.target.closest('[data-act]');if(!el||el.disabled)return;const fn=ACT[el.dataset.act];if(fn)fn(el.dataset,e,el);});
+document.addEventListener('change',e=>{const el=e.target;if(!el.dataset||!el.dataset.bind)return;if(el.type==='radio'&&!el.checked)return;setBind(el.dataset.bind,el.type==='checkbox'?el.checked:el.value);render();});
+document.addEventListener('input',e=>{const el=e.target;if(el.dataset&&el.dataset.bind&&el.dataset.live!==undefined)setBind(el.dataset.bind,el.value);});
+document.addEventListener('keydown',e=>{if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;const a=document.activeElement;if(a&&(a.matches('input,textarea,select,[contenteditable]')))return;ACT.var({d:e.key==='ArrowLeft'?-1:1});});
+render();
+if(typeof window!=='undefined')window.__proto={state,render,ACT,FILES,transformCol,suggestMask,setBind};
+</script>
+</body>
+</html>
