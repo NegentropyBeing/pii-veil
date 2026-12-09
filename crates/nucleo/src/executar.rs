@@ -322,6 +322,7 @@ fn processar(
         caminho: caminho_relatorio,
         receita: caminho_receita,
         chave_gerada: chave.gerada,
+        cifra: chave.cifra,
         reversao: modo == Modo::Reverter,
         idioma: opcoes.idioma,
     };
@@ -330,7 +331,7 @@ fn processar(
     if let Some(caminho) = &relatorio.receita {
         let usada = Receita {
             idioma: Some(opcoes.idioma),
-            cifra: chave.cifra,
+            cifra: relatorio.cifra.clone(),
             ..receita.clone()
         };
         std::fs::write(caminho, usada.para_toml()).map_err(|e| Erro::io(caminho, e))?;

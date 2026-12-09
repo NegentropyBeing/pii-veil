@@ -60,6 +60,15 @@ impl EscolhaChave {
             .update(cx, |s, cx| s.set_placeholder(repetir, window, cx));
     }
 
+    /// Escolhe entre senha e chave gerada; ao voltar à chave gerada, a senha digitada
+    /// sai dos campos.
+    pub fn escolher(&mut self, senha: bool, window: &mut Window, cx: &mut Context<Janela>) {
+        self.senha = senha;
+        if !senha {
+            self.apagar(window, cx);
+        }
+    }
+
     /// Esvazia os campos de senha (depois do uso, ou ao voltar à chave gerada).
     pub fn apagar(&self, window: &mut Window, cx: &mut Context<Janela>) {
         segredo::apagar(&self.campo_senha, window, cx);
@@ -186,10 +195,7 @@ impl Janela {
                     .child(Radio::new("senha").label(t(cx, "chave_senha")))
                     .selected_index(Some(usize::from(escolha.senha)))
                     .on_click(cx.listener(|j, i: &usize, window, cx| {
-                        j.escolha_chave.senha = *i == 1;
-                        if !j.escolha_chave.senha {
-                            j.escolha_chave.apagar(window, cx);
-                        }
+                        j.escolha_chave.escolher(*i == 1, window, cx);
                         j.erro = None;
                         cx.notify();
                     })),

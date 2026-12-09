@@ -19,7 +19,7 @@ use pii_veil_nucleo::{
 };
 
 use crate::erros;
-use crate::janela::{Execucao, Janela, nome_arquivo};
+use crate::janela::{Janela, nome_arquivo, nome_com_sufixo};
 use crate::paleta::paleta;
 use crate::segredo;
 use crate::tecnicas;
@@ -86,16 +86,8 @@ impl Reversao {
 /// Nome do arquivo restaurado: `pacientes_tratado.csv` → `pacientes_restaurado.csv`
 /// (o sufixo do tratamento, em qualquer idioma, sai; entra o do idioma atual).
 fn nome_restaurado(cx: &App, tratado: &Path) -> String {
-    let radical = tratado.file_stem().unwrap_or_default().to_string_lossy();
-    let original = [Idioma::Pt, Idioma::En]
-        .iter()
-        .find_map(|i| radical.strip_suffix(&format!("_{}", texto(*i, "sufixo"))))
-        .unwrap_or(&radical);
-    let sufixo = t(cx, "sufixo_restaurado");
-    match tratado.extension() {
-        Some(ext) => format!("{original}_{sufixo}.{}", ext.to_string_lossy()),
-        None => format!("{original}_{sufixo}"),
-    }
+    let tratamento = [Idioma::Pt, Idioma::En].map(|i| format!("_{}", texto(i, "sufixo")));
+    nome_com_sufixo(tratado, &tratamento, &t(cx, "sufixo_restaurado"))
 }
 
 /// A receita gravada pelo Executar ao lado do arquivo tratado.
@@ -207,26 +199,25 @@ impl Janela {
             .map(|a| ArquivoEntrada::new(a).com_saida(nome_restaurado(cx, a)))
             .collect();
         let pasta = r.pasta.read(cx).value().trim().to_string();
-        let (execucao, progresso) = Execucao::iniciar(cx);
-        let opcoes = Opcoes {
-            pasta_saida: (!pasta.is_empty()).then(|| PathBuf::from(pasta)),
-            progresso: Some(progresso),
-            idioma: idioma(cx),
-            segredo,
-            ..Opcoes::default()
-        };
+        let pasta_saida = (!pasta.is_empty()).then(|| PathBuf::from(pasta));
+        let idioma = idioma(cx);
         self.reversao.resultado = None;
-        let tarefa =
-            cx.background_spawn(
-                async move { pii_veil_nucleo::reverter(&receita, &entradas, &opcoes) },
-            );
-        cx.spawn_in(window, async move |this, cx| {
-            let resultado = tarefa.await;
-            let _ = this.update_in(cx, |j, window, cx| j.fim_reversao(resultado, window, cx));
-        })
-        .detach();
-        self.execucao = Some(execucao);
-        cx.notify();
+        // O segredo vai para a thread da reversão e é solto (e apagado) lá.
+        self.em_segundo_plano(
+            move |progresso| {
+                let opcoes = Opcoes {
+                    pasta_saida,
+                    progresso: Some(progresso),
+                    idioma,
+                    segredo,
+                    ..Opcoes::default()
+                };
+                pii_veil_nucleo::reverter(&receita, &entradas, &opcoes)
+            },
+            Self::fim_reversao,
+            window,
+            cx,
+        );
     }
 
     fn fim_reversao(

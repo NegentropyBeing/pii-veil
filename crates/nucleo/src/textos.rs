@@ -14,12 +14,15 @@ type Tabela = HashMap<String, String>;
 
 fn tabela(idioma: Idioma) -> &'static Tabela {
     static TABELAS: OnceLock<(Tabela, Tabela)> = OnceLock::new();
-    let (pt, en) = TABELAS.get_or_init(|| {
-        (
-            toml::from_str(PT).expect("textos/pt.toml válido"),
-            toml::from_str(EN).expect("textos/en.toml válido"),
-        )
-    });
+    // Fins de linha sempre `\n`, mesmo num checkout com CRLF (textos de várias linhas).
+    let ler = |texto: &str, arquivo: &str| -> Tabela {
+        let tabela: Tabela = toml::from_str(texto).unwrap_or_else(|_| panic!("{arquivo} válido"));
+        tabela
+            .into_iter()
+            .map(|(chave, valor)| (chave, valor.replace("\r\n", "\n")))
+            .collect()
+    };
+    let (pt, en) = TABELAS.get_or_init(|| (ler(PT, "textos/pt.toml"), ler(EN, "textos/en.toml")));
     match idioma {
         Idioma::Pt => pt,
         Idioma::En => en,

@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::executar::ChaveGerada;
-use crate::{Idioma, NomeTecnica, Perda, Tipo, textos};
+use crate::{CifraReceita, Idioma, NomeTecnica, Perda, Tipo, textos};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relatorio {
@@ -17,6 +17,10 @@ pub struct Relatorio {
     /// Executar com chave gerada: a chave, para o usuário guardar. Nunca vai para o
     /// Markdown nem para nenhum arquivo (D17).
     pub chave_gerada: Option<ChaveGerada>,
+    /// Executar com cifragem reversível: a seção `[cifra]` gravada na receita usada (modo,
+    /// verificador, sal e parâmetros — nunca a chave nem a senha), para quem salvar a
+    /// receita de novo poder reverter com ela.
+    pub cifra: Option<CifraReceita>,
     /// Relatório de uma reversão.
     pub reversao: bool,
     /// Idioma do Markdown (D30).
