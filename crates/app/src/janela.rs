@@ -83,6 +83,8 @@ pub struct Coluna {
     pub suspeita: Option<Suspeita>,
     /// Os 3 primeiros valores da primeira ocorrência (o "antes → depois").
     pub amostra: Vec<Option<String>>,
+    /// Máscara sugerida por Inspecionar na primeira ocorrência (D45).
+    pub mascara_sugerida: Option<String>,
     pub painel: Painel,
 }
 
@@ -92,6 +94,9 @@ impl Coluna {
             nome,
             tipo: self.tipo,
             amostra: &self.amostra,
+            categoria: self.suspeita.map(|s| s.categoria),
+            mascara_sugerida: self.mascara_sugerida.as_deref(),
+            ligadas: &[],
         }
     }
 }
@@ -293,8 +298,11 @@ impl Janela {
                 nome: &c.nome,
                 tipo: c.tipo,
                 amostra: &amostra,
+                categoria: c.suspeita.map(|s| s.categoria),
+                mascara_sugerida: c.mascara_sugerida.as_deref(),
+                ligadas: &[],
             };
-            let painel = Painel::novo(tecnicas::padrao(c.tipo), &ctx, window, cx);
+            let painel = Painel::novo(tecnicas::padrao(&ctx), &ctx, window, cx);
             self.colunas.insert(
                 c.nome.clone(),
                 Coluna {
@@ -303,6 +311,7 @@ impl Janela {
                     tipo: c.tipo,
                     suspeita: c.suspeita,
                     amostra,
+                    mascara_sugerida: c.mascara_sugerida.clone(),
                     painel,
                 },
             );

@@ -66,3 +66,20 @@ fn parametros_invalidos_dao_o_mesmo_erro_do_executar() {
     .unwrap_err();
     assert!(matches!(erro, Erro::TecnicaIncompativel { .. }), "{erro}");
 }
+
+#[test]
+fn limites_do_ruido_que_nao_sao_numeros_sao_recusados() {
+    // Um limite ilegível não pode ser ignorado em silêncio: o usuário acharia que ele vale.
+    for limite in ["minimo = nan", "maximo = nan", "minimo = inf"] {
+        let erro = simular(
+            &config(&format!("tecnica = \"ruido\"\nabsoluto = 1\n{limite}")),
+            Tipo::Inteiro,
+            &valores(&[Some("5")]),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(erro, Erro::ParametroInvalido { .. }),
+            "{limite}: {erro}"
+        );
+    }
+}
