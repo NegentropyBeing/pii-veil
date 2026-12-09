@@ -6,3 +6,10 @@ members = ["crates/nucleo", "crates/cli", "crates/app"]
 edition = "2024"
 license = "UNLICENSED"
 publish = false
+
+# Pacote distribuído (issue #14, D57): binários menores e mais rápidos, sem símbolos
+# de depuração. Não afeta `cargo test` nem builds de desenvolvimento.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

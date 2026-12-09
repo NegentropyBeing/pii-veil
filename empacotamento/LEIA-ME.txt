@@ -1,0 +1,134 @@
+pii-veil {versao} — Windows 10 e 11 (64 bits)
+=================================================
+
+Blinda dados pessoais (PII) em arquivos CSV, TSV, Parquet e Excel, preservando a
+estrutura do arquivo. Tudo roda no seu computador: nenhum dado sai da máquina.
+
+(English below.)
+
+
+CONTEÚDO DA PASTA
+-----------------
+
+  pii-veil-app.exe   o aplicativo (interface gráfica)
+  pii-veil.exe       a linha de comando, para automação
+  exemplos\          receitas e dados fictícios para experimentar
+  LEIA-ME.txt        este arquivo
+
+Não é preciso instalar nada. Extraia a pasta inteira do .zip para onde quiser
+(ex.: Documentos) e execute de lá — não execute direto de dentro do .zip.
+
+Na primeira execução, o Windows pode mostrar "O Windows protegeu o computador",
+porque o programa não tem assinatura digital. Clique em "Mais informações" e
+depois em "Executar assim mesmo".
+
+O aplicativo guarda só o tema e o idioma escolhidos, em
+%APPDATA%\pii-veil\preferencias.toml. Para remover o programa, apague a pasta
+(e, se quiser, essa pasta de preferências).
+
+
+APLICATIVO (pii-veil-app.exe)
+-----------------------------
+
+Dê dois cliques em pii-veil-app.exe. O tratamento segue cinco etapas:
+
+  1. Abrir       escolha um ou mais arquivos (CSV, TSV, Parquet, XLSX).
+  2. Prévia      colunas suspeitas de PII vêm marcadas; marque ou desmarque.
+  3. Configurar  escolha a técnica de cada coluna (substituição, cifragem,
+                 redação, embaralhamento, ruído, temperar) e veja o
+                 "antes → depois".
+  4. Executar    escolha a pasta de saída e execute. O arquivo original nunca
+                 é alterado.
+  5. Relatório   resumo do que foi feito. Junto com a saída são gravados uma
+                 receita (.receita.toml) e um relatório (.relatorio.md).
+
+Cifragem reversível: o app mostra a chave UMA ÚNICA VEZ. Guarde-a (ou use uma
+senha longa) — sem ela não há como reverter. A chave nunca é gravada.
+
+Para recuperar os originais, use o modo "Reverter" no topo da janela: escolha o
+arquivo tratado (a receita ao lado dele é encontrada sozinha), digite a chave ou
+a senha e clique em Reverter. Só colunas com cifragem reversível voltam.
+
+Tema claro/escuro e idioma (português/inglês) ficam no topo da janela.
+
+
+LINHA DE COMANDO (pii-veil.exe)
+-------------------------------
+
+Abra um terminal nesta pasta (no Explorador, digite "cmd" ou "powershell" na
+barra de endereço e tecle Enter). Exemplo com os dados fictícios:
+
+  Ver colunas e suspeitas de PII, sem alterar nada:
+    .\pii-veil.exe inspecionar exemplos\pacientes.csv
+
+  Tratar (cifragem reversível; a chave aparece uma única vez — copie-a):
+    .\pii-veil.exe executar --receita exemplos\receita-cifragem.toml exemplos\pacientes.csv
+
+  Isso grava, em exemplos\:
+    pacientes_tratado.csv             o arquivo tratado
+    pacientes_tratado.receita.toml    a receita, necessária para reverter
+    pacientes_tratado.relatorio.md    o relatório
+
+  Reverter (pede a chave, sem mostrá-la na tela):
+    .\pii-veil.exe reverter --receita exemplos\pacientes_tratado.receita.toml exemplos\pacientes_tratado.csv
+
+  Resultado: exemplos\pacientes_restaurado.csv. Nesta receita o e-mail usa
+  cifragem irreversível, então essa coluna não volta; as demais voltam.
+
+Outras opções:
+  --senha            deriva a chave de uma senha (pedida duas vezes)
+  --chave            reutiliza uma chave existente
+  --pasta-saida DIR  grava as saídas em outra pasta
+  --saida NOME       nome do arquivo de saída (com um único arquivo)
+Para automação, a chave ou a senha podem vir das variáveis de ambiente
+PII_VEIL_CHAVE ou PII_VEIL_SENHA (nunca por argumento).
+
+Ajuda completa: .\pii-veil.exe --help  e  .\pii-veil.exe executar --help
+As receitas de exemplo em exemplos\ explicam cada técnica em comentários.
+
+
+=================================================================================
+ENGLISH
+=================================================================================
+
+pii-veil shields personal data (PII) in CSV, TSV, Parquet and Excel files while
+keeping the file's structure. Everything runs on your computer: no data leaves
+the machine.
+
+Contents: pii-veil-app.exe (the app), pii-veil.exe (command line), exemplos\
+(sample recipes and fictitious data), LEIA-ME.txt (this file).
+
+Nothing to install. Extract the whole folder from the .zip anywhere and run it
+from there (not from inside the .zip). On first run Windows may show "Windows
+protected your PC" because the program is not digitally signed: click "More
+info", then "Run anyway". The app only stores the chosen theme and language, in
+%APPDATA%\pii-veil\preferencias.toml. To uninstall, delete the folder.
+
+APP (pii-veil-app.exe)
+  Double-click it. Treating a file takes five steps: Open (one or more files) →
+  Preview (suspected PII columns come pre-selected; your call) → Configure
+  (technique per column, with a before → after sample) → Run (choose the output
+  folder; the original is never changed) → Report. A recipe (.receita.toml) and a
+  report (.relatorio.md) are written next to the output.
+  With reversible encryption the key is shown ONCE and never saved: keep it (or
+  use a long password). To get the originals back, switch to "Revert" at the top,
+  pick the treated file (its recipe is found automatically), enter the key or
+  password and click Revert. Only reversibly encrypted columns come back.
+  Theme (light/dark) and language (Portuguese/English) are at the top.
+
+COMMAND LINE (pii-veil.exe)
+  Open a terminal in this folder (type "cmd" or "powershell" in Explorer's
+  address bar and press Enter). Commands and options are in Portuguese:
+
+    .\pii-veil.exe inspecionar exemplos\pacientes.csv
+    .\pii-veil.exe executar --receita exemplos\receita-cifragem.toml exemplos\pacientes.csv
+    .\pii-veil.exe reverter --receita exemplos\pacientes_tratado.receita.toml exemplos\pacientes_tratado.csv
+
+  inspecionar = inspect (no changes); executar = treat (prints the generated key
+  once — copy it); reverter = revert (asks for the key without echoing it; writes
+  exemplos\pacientes_restaurado.csv; the e-mail column uses irreversible
+  encryption in this recipe, so it does not come back).
+  Options: --senha (password instead of a key), --chave (reuse a key),
+  --pasta-saida DIR (output folder), --saida NAME (output file name). For
+  automation, PII_VEIL_CHAVE / PII_VEIL_SENHA environment variables supply the
+  key or password (never as an argument). Full help: .\pii-veil.exe --help
