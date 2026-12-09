@@ -28,9 +28,10 @@ mod relatorio;
 mod substituicao;
 mod tabela;
 mod tecnicas;
+mod textos;
 mod tipos;
 
-pub use erro::Erro;
+pub use erro::{Erro, ProblemaReceita};
 pub use executar::{
     ArquivoEntrada, ChaveGerada, Opcoes, Progresso, Segredo, executar, reverter, simular,
 };
@@ -40,8 +41,8 @@ pub use inspecionar::{
 };
 pub use perdas::Perda;
 pub use receita::{
-    Arredondamento, CifraReceita, ConfigColuna, FormaTemperar, ModoChave, NomeTecnica, Receita,
-    SubstituirPor, Substituto, Truncar, VERSAO_RECEITA, ValoresCurtos,
+    Arredondamento, CifraReceita, ConfigColuna, FormaTemperar, Ligacao, ModoChave, NomeTecnica,
+    Receita, SubstituirPor, Substituto, Truncar, VERSAO_RECEITA, ValoresCurtos,
 };
 pub use relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 pub use tipos::Tipo;

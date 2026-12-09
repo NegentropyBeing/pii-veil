@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::{Idioma, textos};
+
 /// Tipo lógico de uma coluna.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -11,13 +13,25 @@ pub enum Tipo {
 }
 
 impl Tipo {
-    pub fn nome(self) -> &'static str {
+    /// O identificador fixo do tipo na receita (`tipo = "texto"`), também usado como
+    /// chave dos textos de cada idioma.
+    pub fn identificador(self) -> &'static str {
         match self {
             Tipo::Texto => "texto",
             Tipo::Inteiro => "inteiro",
             Tipo::Decimal => "decimal",
             Tipo::Data => "data",
         }
+    }
+
+    /// O nome do tipo no idioma, como no relatório.
+    pub fn nome_em(self, idioma: Idioma) -> &'static str {
+        textos::texto(idioma, &format!("tipo_{}", self.identificador()))
+    }
+
+    /// O nome do tipo em português (mensagens de erro).
+    pub fn nome(self) -> &'static str {
+        self.nome_em(Idioma::Pt)
     }
 }
 

@@ -368,11 +368,11 @@ fn receita_rejeita_erros_de_configuracao() {
     ));
     assert!(matches!(
         Receita::de_toml("versao = 1\nchave = \"x\""),
-        Err(Erro::Receita(_))
+        Err(Erro::Receita { .. })
     ));
     assert!(matches!(
         Receita::de_toml("versao = 1\n[[colunas]]\nnome = \"a\"\ntecnica = \"magia\""),
-        Err(Erro::Receita(_))
+        Err(Erro::Receita { .. })
     ));
     assert!(matches!(
         Receita::de_toml(&format!("versao = 1\n{}", redigir(&["a", "a"]))),
@@ -381,11 +381,81 @@ fn receita_rejeita_erros_de_configuracao() {
 }
 
 #[test]
+fn erro_de_receita_nao_mostra_o_conteudo_do_arquivo() {
+    use pii_veil_nucleo::ProblemaReceita;
+
+    // Um arquivo de dados escolhido por engano como receita, ou uma receita com valores
+    // estranhos: a mensagem diz onde e que tipo de problema há, nunca o texto (D32).
+    let casos = [
+        (
+            "nome,cpf\nMaria Secreta,123.456.789-09\n",
+            ProblemaReceita::Sintaxe,
+            1,
+        ),
+        (
+            "versao = 1\nMaria_Secreta = \"123.456.789-09\"\n",
+            ProblemaReceita::CampoDesconhecido,
+            2,
+        ),
+        (
+            "versao = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::ValorInvalido,
+            1,
+        ),
+        (
+            "versao = 1\n\n[[colunas]]\nnome = \"a\"\ntecnica = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::ValorInvalido,
+            5,
+        ),
+        (
+            "versao = 1\n[[colunas]]\nnome = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::CampoAusente,
+            2,
+        ),
+    ];
+    for (texto, esperado, linha_esperada) in casos {
+        let erro = Receita::de_toml(texto).unwrap_err();
+        let mensagem = format!("{erro} {erro:?}");
+        for vazado in ["Maria", "Secreta", "123.456", "789-09", "nome,cpf"] {
+            assert!(!mensagem.contains(vazado), "vazou {vazado:?}: {mensagem}");
+        }
+        match erro {
+            Erro::Receita {
+                problema, linha, ..
+            } => {
+                assert_eq!(problema, esperado, "{texto}");
+                assert_eq!(linha, Some(linha_esperada), "{texto}");
+            }
+            outro => panic!("erro inesperado: {outro:?}"),
+        }
+    }
+}
+
+#[test]
 fn receita_ida_e_volta_em_toml() {
     let r = receita(
         "[[colunas]]\nnome = \"salario\"\ntecnica = \"redacao\"\nsubstituir_por = \"nulo\"\ntipo = \"decimal\"\n",
     );
     assert_eq!(Receita::de_toml(&r.para_toml()).unwrap(), r);
+}
+
+#[test]
+fn identificadores_de_tecnica_e_tipo_sao_os_da_receita() {
+    use pii_veil_nucleo::NomeTecnica;
+
+    // A interface monta as chaves dos seus textos com estes identificadores: são os
+    // mesmos valores fixos que a receita usa.
+    for tecnica in NomeTecnica::TODAS {
+        for tipo in [Tipo::Texto, Tipo::Inteiro, Tipo::Decimal, Tipo::Data] {
+            let r = receita(&format!(
+                "[[colunas]]\nnome = \"c\"\ntecnica = \"{}\"\ntipo = \"{}\"\n",
+                tecnica.identificador(),
+                tipo.identificador()
+            ));
+            assert_eq!(r.colunas[0].tecnica, tecnica);
+            assert_eq!(r.colunas[0].tipo, Some(tipo));
+        }
+    }
 }
 
 // ---------------------------------------------------------------- uma coluna só (#21)
@@ -452,13 +522,10 @@ fn delimitador_no_cabecalho_continua_detectado() {
 
 // ---------------------------------------------------------------- progresso
 
-#[test]
-fn executar_informa_o_progresso_do_inicio_ao_fim() {
+/// Executa registrando cada fração de progresso informada.
+fn fracoes_de_progresso(receita: &Receita, arquivos: &[ArquivoEntrada]) -> Vec<f32> {
     use std::sync::{Arc, Mutex};
 
-    let dir = TempDir::new().unwrap();
-    let a = escrever(dir.path(), "a.csv", b"nome,x\nAna,1\nBia,2\n");
-    let b = escrever(dir.path(), "b.csv", b"nome\nCaio\n");
     let fracoes = Arc::new(Mutex::new(Vec::new()));
     let registro = fracoes.clone();
     let opcoes = Opcoes {
@@ -467,14 +534,49 @@ fn executar_informa_o_progresso_do_inicio_ao_fim() {
         })),
         ..Opcoes::default()
     };
-    executar(
+    executar(receita, arquivos, &opcoes).unwrap();
+    fracoes.lock().unwrap().clone()
+}
+
+#[test]
+fn progresso_anda_durante_o_tratamento_de_um_arquivo_grande() {
+    let dir = TempDir::new().unwrap();
+    let mut csv = String::from("a,b,c,d,e,f\n");
+    for i in 0..2000 {
+        csv.push_str(&format!("x{i},y{i},z{i},w{i},v{i},{i}\n"));
+    }
+    let p = escrever(dir.path(), "grande.csv", csv.as_bytes());
+
+    let fracoes = fracoes_de_progresso(
+        &receita(&redigir(&["a", "b", "c", "d", "e"])),
+        &[ArquivoEntrada::new(&p)],
+    );
+
+    assert_eq!(fracoes.first(), Some(&0.0));
+    assert_eq!(fracoes.last(), Some(&1.0));
+    assert!(
+        fracoes.windows(2).all(|p| p[0] <= p[1]),
+        "só avança: {fracoes:?}"
+    );
+    // Por etapa seriam 5 avisos (início, ler, transformar, gravar, fim): o tratamento
+    // das colunas também precisa fazer a barra andar.
+    let mut distintas = fracoes.clone();
+    distintas.dedup();
+    assert!(
+        distintas.len() > 5,
+        "anda durante o tratamento das colunas: {fracoes:?}"
+    );
+}
+
+#[test]
+fn executar_informa_o_progresso_do_inicio_ao_fim() {
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "a.csv", b"nome,x\nAna,1\nBia,2\n");
+    let b = escrever(dir.path(), "b.csv", b"nome\nCaio\n");
+    let fracoes = fracoes_de_progresso(
         &receita(&redigir(&["nome"])),
         &[ArquivoEntrada::new(&a), ArquivoEntrada::new(&b)],
-        &opcoes,
-    )
-    .unwrap();
-
-    let fracoes = fracoes.lock().unwrap();
+    );
     assert!(
         fracoes.len() >= 4,
         "uma etapa por arquivo, ao menos: {fracoes:?}"

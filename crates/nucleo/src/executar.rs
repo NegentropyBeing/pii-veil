@@ -20,7 +20,7 @@ use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 use crate::tabela::{Arquivo, Mudanca};
 use crate::tecnicas::{self, Contexto, Resultado};
 use crate::tipos::{self, Tipo};
-use crate::{Erro, Idioma};
+use crate::{Erro, Idioma, ProblemaReceita};
 
 /// Sufixo do nome de saída do Executar quando nenhum nome é informado (D24).
 pub const SUFIXO_PADRAO: &str = "_tratado";
@@ -119,9 +119,48 @@ impl Progresso {
     pub fn new(aviso: impl Fn(f32) + Send + Sync + 'static) -> Self {
         Progresso(Arc::new(aviso))
     }
+}
 
-    fn avisar(&self, feitas: usize, total: usize) {
-        (self.0)((feitas as f32 / total.max(1) as f32).min(1.0));
+/// O andamento de uma execução, ponderado pelo trabalho (US49): cada etapa ocupa uma
+/// faixa da barra e avança pela sua própria medida — arquivos lidos, células tratadas
+/// (coluna a coluna, pelo número de linhas) e bytes gravados.
+struct Andamento<'a> {
+    progresso: Option<&'a Progresso>,
+    inicio: f32,
+    fim: f32,
+    total: usize,
+    feitas: usize,
+}
+
+impl<'a> Andamento<'a> {
+    fn new(progresso: Option<&'a Progresso>) -> Self {
+        Andamento {
+            progresso,
+            inicio: 0.0,
+            fim: 0.0,
+            total: 1,
+            feitas: 0,
+        }
+    }
+
+    /// Começa a etapa seguinte, que vai até a fração `fim` em `total` unidades.
+    fn etapa(&mut self, fim: f32, total: usize) {
+        self.inicio = self.fim;
+        self.fim = fim;
+        self.total = total.max(1);
+        self.feitas = 0;
+    }
+
+    fn avancar(&mut self, unidades: usize) {
+        self.feitas = (self.feitas + unidades).min(self.total);
+        let fracao = if self.feitas == self.total {
+            self.fim
+        } else {
+            self.inicio + (self.fim - self.inicio) * self.feitas as f32 / self.total as f32
+        };
+        if let Some(p) = self.progresso {
+            (p.0)(fracao.clamp(0.0, 1.0));
+        }
     }
 }
 
@@ -202,16 +241,10 @@ fn processar(
     if arquivos.is_empty() {
         return Err(Erro::SemArquivos);
     }
-    // Etapas: ler, transformar e gravar cada arquivo; por fim, relatório e receita.
-    let total = 3 * arquivos.len() + 1;
-    let mut feitas = 0;
-    let mut avancar = |n: usize| {
-        feitas += n;
-        if let Some(p) = &opcoes.progresso {
-            p.avisar(feitas, total);
-        }
-    };
-    avancar(0);
+    // Etapas: ler os arquivos, tratar as colunas, gravar as saídas e, por fim, relatório
+    // e receita.
+    let mut andamento = Andamento::new(opcoes.progresso.as_ref());
+    andamento.avancar(0);
     let mut rng = match opcoes.semente {
         Some(semente) => StdRng::seed_from_u64(semente),
         None => rand::make_rng(),
@@ -219,10 +252,11 @@ fn processar(
     // A chave é conferida antes de qualquer leitura ou gravação.
     let chave = resolver_chave(receita, &opcoes.segredo, modo, &mut rng)?;
 
+    andamento.etapa(0.15, arquivos.len());
     let mut lidos = Vec::with_capacity(arquivos.len());
     for a in arquivos {
         lidos.push(Arquivo::ler(&a.caminho)?);
-        avancar(1);
+        andamento.avancar(1);
     }
     if modo == Modo::Tratar {
         for coluna in &receita.colunas {
@@ -263,6 +297,8 @@ fn processar(
     validar_destinos(arquivos, &saidas, &extras, opcoes.sobrescrever)?;
 
     let mut ctx = Contexto::new(rng, chave.mestra, modo == Modo::Reverter);
+    let trabalho = lidos.iter().map(|l| trabalho(receita, l, modo)).sum();
+    andamento.etapa(0.85, trabalho);
     let mut preparados = Vec::with_capacity(arquivos.len());
     for (i, a) in arquivos.iter().enumerate() {
         preparados.push(preparar(
@@ -272,19 +308,21 @@ fn processar(
             saidas[i].clone(),
             &mut ctx,
             modo,
+            &mut andamento,
         )?);
-        avancar(1);
     }
 
+    andamento.etapa(0.97, preparados.iter().map(|(b, _)| b.len()).sum());
     for (bytes, info) in &preparados {
         std::fs::write(&info.saida, bytes).map_err(|e| Erro::io(&info.saida, e))?;
-        avancar(1);
+        andamento.avancar(bytes.len());
     }
     let relatorio = Relatorio {
         arquivos: preparados.into_iter().map(|(_, info)| info).collect(),
         caminho: caminho_relatorio,
         receita: caminho_receita,
         chave_gerada: chave.gerada,
+        cifra: chave.cifra,
         reversao: modo == Modo::Reverter,
         idioma: opcoes.idioma,
     };
@@ -293,12 +331,13 @@ fn processar(
     if let Some(caminho) = &relatorio.receita {
         let usada = Receita {
             idioma: Some(opcoes.idioma),
-            cifra: chave.cifra,
+            cifra: relatorio.cifra.clone(),
             ..receita.clone()
         };
         std::fs::write(caminho, usada.para_toml()).map_err(|e| Erro::io(caminho, e))?;
     }
-    avancar(1);
+    andamento.etapa(1.0, 1);
+    andamento.avancar(1);
     Ok(relatorio)
 }
 
@@ -422,7 +461,7 @@ fn mestra_de_senha(senha: &str, cifra: &CifraReceita) -> Result<(Mestra, bool), 
     if senha.is_empty() {
         return Err(Erro::SenhaVazia);
     }
-    let invalida = || Erro::Receita("parâmetros de senha inválidos na seção [cifra]".into());
+    let invalida = || Erro::receita(ProblemaReceita::ParametrosDeSenha);
     let sal = cifra
         .sal
         .as_deref()
@@ -446,6 +485,7 @@ fn preparar(
     saida: PathBuf,
     ctx: &mut Contexto,
     modo: Modo,
+    andamento: &mut Andamento,
 ) -> Result<(Vec<u8>, RelatorioArquivo), Erro> {
     let mut mudancas = Vec::new();
     let mut colunas = Vec::new();
@@ -490,6 +530,7 @@ fn preparar(
             });
             let valores: Vec<Option<String>> = celulas.iter().map(|c| c.valor.clone()).collect();
             let resultados = tecnicas::transformar(cfg, tipo, delimitador, &valores, ctx)?;
+            andamento.avancar(celulas.len());
 
             let (mut tratados, mut nulos, mut ignorados) = (0, 0, 0);
             for (celula, resultado) in celulas.iter().zip(resultados) {
@@ -530,6 +571,7 @@ fn preparar(
         .collect();
 
     let bytes = arquivo.gravar(&mudancas, entrada)?;
+    andamento.avancar(unidades_de_gravacao(arquivo));
     let info = RelatorioArquivo {
         entrada: entrada.to_path_buf(),
         saida,
@@ -546,6 +588,31 @@ fn preparar(
         nao_recuperaveis,
     };
     Ok((bytes, info))
+}
+
+/// Medida do trabalho de [`preparar`] num arquivo: as células das colunas a tratar e a
+/// montagem da saída.
+fn trabalho(receita: &Receita, arquivo: &Arquivo, modo: Modo) -> usize {
+    let tratadas =
+        |cfg: &&ConfigColuna| modo == Modo::Tratar || cfg.tecnica == NomeTecnica::CifraReversivel;
+    let celulas: usize = arquivo
+        .abas
+        .iter()
+        .flat_map(|aba| {
+            receita
+                .colunas
+                .iter()
+                .filter(tratadas)
+                .filter_map(|cfg| aba.cabecalho.iter().position(|n| *n == cfg.nome))
+                .map(|ci| aba.colunas[ci].len())
+        })
+        .sum();
+    celulas + unidades_de_gravacao(arquivo)
+}
+
+/// Montar a saída custa como tratar uma coluna.
+fn unidades_de_gravacao(arquivo: &Arquivo) -> usize {
+    arquivo.registros().max(1)
 }
 
 fn resolver_saida(a: &ArquivoEntrada, opcoes: &Opcoes, modo: Modo) -> PathBuf {

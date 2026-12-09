@@ -1,8 +1,9 @@
-//! O que se perde ao regravar uma planilha (D12, D48, D49), em português ou inglês.
+//! O que se perde ao regravar uma planilha (D12, D48, D49). Os textos ficam nos arquivos
+//! de cada idioma (D25).
 
 use std::fmt;
 
-use crate::Idioma;
+use crate::{Idioma, textos};
 
 /// Um item do inventário de perdas de uma planilha regravada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -35,49 +36,44 @@ pub enum Perda {
 }
 
 impl Perda {
-    pub fn texto(self, idioma: Idioma) -> String {
-        let e = |pt: &str, en: &str| idioma.escolher(pt, en).to_string();
+    /// O identificador fixo do item, chave dos textos de cada idioma (D25).
+    pub fn identificador(self) -> &'static str {
         match self {
-            Perda::MudaFormato { de } => idioma.escolher(
-                format!("o formato muda de {de} para .xlsx (não há como gravar {de})"),
-                format!("the format changes from {de} to .xlsx ({de} cannot be written)"),
-            ),
-            Perda::Formulas(n) => idioma.escolher(
-                format!("fórmulas ({n}), gravadas como o valor calculado"),
-                format!("formulas ({n}), saved as the computed value"),
-            ),
-            Perda::FormatosDeNumero => e(
-                "formatos de número (datas mantidas, com formato padrão)",
-                "number formats (dates kept, with the default format)",
-            ),
-            Perda::CoresFontesBordas => e("cores, fontes e bordas", "colours, fonts and borders"),
-            Perda::GraficosImagensComentariosSeHouver => e(
-                "gráficos, imagens e comentários, se houver",
-                "charts, images and comments, if any",
-            ),
-            Perda::FormatacaoValidacaoMescladasSeHouver => e(
-                "formatação condicional, validação de dados e células mescladas, se houver",
-                "conditional formatting, data validation and merged cells, if any",
-            ),
-            Perda::Graficos => e("gráficos", "charts"),
-            Perda::Imagens => e("imagens", "images"),
-            Perda::Comentarios => e("comentários", "comments"),
-            Perda::TabelasDoExcel => e(
-                "tabelas do Excel (filtros e estilos de tabela)",
-                "Excel tables (filters and table styles)",
-            ),
-            Perda::TabelasDinamicas => e("tabelas dinâmicas", "pivot tables"),
-            Perda::FormatacaoCondicional => e("formatação condicional", "conditional formatting"),
-            Perda::ValidacaoDeDados => e("validação de dados", "data validation"),
-            Perda::CelulasMescladas => e("células mescladas", "merged cells"),
-            Perda::Hiperlinks => e("hiperlinks", "hyperlinks"),
-            Perda::Macros => e("macros (VBA)", "macros (VBA)"),
-            Perda::NomesDefinidos => e("nomes definidos", "defined names"),
-            Perda::LargurasAlturasPaineis => e(
-                "larguras de coluna, alturas de linha e painéis congelados",
-                "column widths, row heights and frozen panes",
-            ),
+            Perda::MudaFormato { .. } => "muda_formato",
+            Perda::Formulas(_) => "formulas",
+            Perda::FormatosDeNumero => "formatos_de_numero",
+            Perda::CoresFontesBordas => "cores_fontes_bordas",
+            Perda::GraficosImagensComentariosSeHouver => "graficos_imagens_comentarios_se_houver",
+            Perda::FormatacaoValidacaoMescladasSeHouver => {
+                "formatacao_validacao_mescladas_se_houver"
+            }
+            Perda::Graficos => "graficos",
+            Perda::Imagens => "imagens",
+            Perda::Comentarios => "comentarios",
+            Perda::TabelasDoExcel => "tabelas_do_excel",
+            Perda::TabelasDinamicas => "tabelas_dinamicas",
+            Perda::FormatacaoCondicional => "formatacao_condicional",
+            Perda::ValidacaoDeDados => "validacao_de_dados",
+            Perda::CelulasMescladas => "celulas_mescladas",
+            Perda::Hiperlinks => "hiperlinks",
+            Perda::Macros => "macros",
+            Perda::NomesDefinidos => "nomes_definidos",
+            Perda::LargurasAlturasPaineis => "larguras_alturas_paineis",
         }
+    }
+
+    /// O texto do item no idioma, como no relatório.
+    pub fn texto(self, idioma: Idioma) -> String {
+        let (de, n) = match self {
+            Perda::MudaFormato { de } => (de, 0),
+            Perda::Formulas(n) => ("", n),
+            _ => ("", 0),
+        };
+        textos::texto_com(
+            idioma,
+            &format!("perda_{}", self.identificador()),
+            &[("de", de), ("n", &n.to_string())],
+        )
     }
 }
 

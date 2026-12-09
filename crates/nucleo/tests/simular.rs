@@ -1,7 +1,7 @@
 //! Testes pela costura pública: `simular`, o "antes → depois" da interface — a técnica de
 //! uma coluna aplicada a poucos valores, em memória, sem gravar nada.
 
-use pii_veil_nucleo::{ConfigColuna, Erro, Receita, Tipo, simular};
+use pii_veil_nucleo::{ConfigColuna, Erro, NomeTecnica, Receita, Tipo, simular};
 
 fn config(toml: &str) -> ConfigColuna {
     Receita::de_toml(&format!("versao = 1\n[[colunas]]\nnome = \"c\"\n{toml}"))
@@ -81,5 +81,79 @@ fn limites_do_ruido_que_nao_sao_numeros_sao_recusados() {
             matches!(erro, Erro::ParametroInvalido { .. }),
             "{limite}: {erro}"
         );
+    }
+}
+
+// ---------------------------------------------------------------- compatibilidade
+
+/// Uma configuração válida de cada técnica, para qualquer tipo que ela aceite.
+fn exemplo(tecnica: NomeTecnica) -> ConfigColuna {
+    config(match tecnica {
+        NomeTecnica::Redacao => "tecnica = \"redacao\"",
+        NomeTecnica::Embaralhamento => "tecnica = \"embaralhamento\"",
+        NomeTecnica::Ruido => "tecnica = \"ruido\"\nabsoluto = 1",
+        NomeTecnica::Temperar => "tecnica = \"temperar\"\nforma = \"dispersao\"\nfator = 1",
+        NomeTecnica::Substituicao => "tecnica = \"substituicao\"\nsubstituto = \"cpf\"",
+        NomeTecnica::CifraReversivel => "tecnica = \"cifra_reversivel\"",
+        NomeTecnica::CifraIrreversivel => "tecnica = \"cifra_irreversivel\"",
+    })
+}
+
+fn valor_do_tipo(tipo: Tipo) -> &'static str {
+    match tipo {
+        Tipo::Texto => "ABCDEFGHIJKL",
+        Tipo::Inteiro => "123456789012",
+        Tipo::Decimal => "12.5",
+        Tipo::Data => "2020-01-15",
+    }
+}
+
+#[test]
+fn tecnicas_aceitas_por_tipo_sao_as_que_o_nucleo_executa() {
+    use NomeTecnica::*;
+    // D53: redação e embaralhamento em todos; ruído e temperar em números e datas;
+    // substituição e cifragens em texto e inteiro.
+    let aceitas = |tipo| {
+        NomeTecnica::TODAS
+            .into_iter()
+            .filter(|t| t.aceita(tipo))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        aceitas(Tipo::Texto),
+        [
+            Redacao,
+            Embaralhamento,
+            Substituicao,
+            CifraReversivel,
+            CifraIrreversivel
+        ]
+    );
+    assert_eq!(aceitas(Tipo::Inteiro), NomeTecnica::TODAS);
+    assert_eq!(
+        aceitas(Tipo::Decimal),
+        [Redacao, Embaralhamento, Ruido, Temperar]
+    );
+    assert_eq!(
+        aceitas(Tipo::Data),
+        [Redacao, Embaralhamento, Ruido, Temperar]
+    );
+
+    // E o que é aceito é exatamente o que a execução não recusa por tipo.
+    for tipo in [Tipo::Texto, Tipo::Inteiro, Tipo::Decimal, Tipo::Data] {
+        for tecnica in NomeTecnica::TODAS {
+            let r = simular(
+                &exemplo(tecnica),
+                tipo,
+                &valores(&[Some(valor_do_tipo(tipo))]),
+            );
+            match r {
+                Ok(_) => assert!(tecnica.aceita(tipo), "{tecnica:?} em {tipo:?}"),
+                Err(Erro::TecnicaIncompativel { .. }) => {
+                    assert!(!tecnica.aceita(tipo), "{tecnica:?} em {tipo:?}")
+                }
+                Err(e) => panic!("{tecnica:?} em {tipo:?}: {e}"),
+            }
+        }
     }
 }

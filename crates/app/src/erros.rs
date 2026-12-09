@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::{App, SharedString};
-use pii_veil_nucleo::{Erro, Tipo};
+use pii_veil_nucleo::{Erro, Perda, ProblemaReceita, Tipo};
 
 use crate::textos::{t, tf};
 
@@ -19,15 +19,32 @@ fn nome(p: &Path) -> String {
 }
 
 pub fn nome_tipo(cx: &App, tipo: Tipo) -> SharedString {
-    t(
+    t(cx, &format!("tipo_{}", tipo.identificador()))
+}
+
+/// Um item do inventário de perdas de uma planilha, pelos textos da interface (D25).
+pub fn perda(cx: &App, perda: Perda) -> SharedString {
+    let (de, n) = match perda {
+        Perda::MudaFormato { de } => (de, 0),
+        Perda::Formulas(n) => ("", n),
+        _ => ("", 0),
+    };
+    tf(
         cx,
-        match tipo {
-            Tipo::Texto => "tipo_texto",
-            Tipo::Inteiro => "tipo_inteiro",
-            Tipo::Decimal => "tipo_decimal",
-            Tipo::Data => "tipo_data",
-        },
+        &format!("perda_{}", perda.identificador()),
+        &[("de", de), ("n", &n.to_string())],
     )
+}
+
+/// O tipo de problema de uma receita inválida — nunca o texto do arquivo (D32).
+fn problema_receita(p: ProblemaReceita) -> &'static str {
+    match p {
+        ProblemaReceita::Sintaxe => "receita_problema_sintaxe",
+        ProblemaReceita::CampoDesconhecido => "receita_problema_campo_desconhecido",
+        ProblemaReceita::CampoAusente => "receita_problema_campo_ausente",
+        ProblemaReceita::ValorInvalido => "receita_problema_valor_invalido",
+        ProblemaReceita::ParametrosDeSenha => "receita_problema_parametros_de_senha",
+    }
 }
 
 pub fn mensagem(cx: &App, e: &Erro) -> SharedString {
@@ -38,7 +55,27 @@ pub fn mensagem(cx: &App, e: &Erro) -> SharedString {
             "erro_io",
             &[("caminho", &caminho(c)), ("motivo", &fonte.to_string())],
         ),
-        Erro::Receita(motivo) => tf(cx, "erro_receita", &[("motivo", motivo)]),
+        Erro::Receita {
+            problema,
+            linha,
+            coluna,
+        } => {
+            let local = match (linha, coluna) {
+                (Some(l), Some(c)) => tf(
+                    cx,
+                    "erro_receita_local",
+                    &[("linha", &l.to_string()), ("coluna", &c.to_string())],
+                )
+                .to_string(),
+                _ => String::new(),
+            };
+            let motivo = t(cx, problema_receita(*problema));
+            tf(
+                cx,
+                "erro_receita",
+                &[("local", &local), ("motivo", &motivo)],
+            )
+        }
         Erro::VersaoReceita(v) => tf(cx, "erro_versao_receita", &[("versao", &v.to_string())]),
         Erro::ColunaRepetidaNaReceita(c) => {
             tf(cx, "erro_coluna_repetida_receita", &[("coluna", c)])

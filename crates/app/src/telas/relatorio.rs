@@ -8,10 +8,11 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use pii_veil_nucleo::{NomeTecnica, RelatorioColuna};
 
+use crate::erros;
 use crate::janela::{Janela, nome_arquivo};
 use crate::paleta::paleta;
 use crate::tecnicas;
-use crate::textos::{idioma, numero, t, tf};
+use crate::textos::{numero, t, tf};
 use crate::ui::{self, Nivel};
 
 fn observacoes(cx: &App, c: &RelatorioColuna) -> String {
@@ -88,7 +89,6 @@ impl Janela {
                 .child(t(cx, "relatorio_nota")),
         );
 
-        let i = idioma(cx);
         for a in &rel.arquivos {
             cartao = cartao.child(
                 h_flex()
@@ -143,9 +143,11 @@ impl Janela {
                                 .child(t(cx, "perdas_xlsx")),
                         )
                         .child(
-                            v_flex()
-                                .pl(px(16.))
-                                .children(a.perdas.iter().map(|x| format!("•  {}", x.texto(i)))),
+                            v_flex().pl(px(16.)).children(
+                                a.perdas
+                                    .iter()
+                                    .map(|x| format!("•  {}", erros::perda(cx, *x))),
+                            ),
                         ),
                 );
             }

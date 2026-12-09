@@ -86,6 +86,24 @@ fn colunas_cifradas() -> String {
 // ------------------------------------------------------------------ ida e volta
 
 #[test]
+fn relatorio_traz_a_secao_cifra_usada_sem_o_segredo() {
+    // A interface salva a receita de novo depois de executar ("Salvar receita como…"):
+    // ela precisa da mesma seção [cifra] gravada ao lado da saída, para reverter.
+    for segredo in [Segredo::GerarChave, senha("uma senha bem longa e boa")] {
+        let t = tratar(DADOS, &colunas_cifradas(), segredo);
+        let cifra = t.rel.cifra.clone().expect("seção [cifra]");
+        assert_eq!(Some(cifra.clone()), t.receita_gravada().cifra);
+        assert!(!cifra.verificador.is_empty());
+        if let Some(gerada) = &t.rel.chave_gerada {
+            assert!(!format!("{cifra:?}").contains(gerada.texto()));
+        }
+    }
+    // Sem cifragem reversível, não há seção [cifra].
+    let t = tratar(DADOS, &coluna("nome", "redacao", ""), Segredo::GerarChave);
+    assert_eq!(t.rel.cifra, None);
+}
+
+#[test]
 fn executar_e_reverter_com_chave_gerada_devolve_o_original_exato() {
     let t = tratar(DADOS, &colunas_cifradas(), Segredo::GerarChave);
     let tratado = fs::read_to_string(t.saida()).unwrap();

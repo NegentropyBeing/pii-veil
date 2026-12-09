@@ -88,7 +88,7 @@ impl Janela {
     fn ligadas(&self, nome: &str, cx: &App) -> Vec<String> {
         let chave_de = |n: &str| {
             let c = self.colunas.get(n).filter(|c| c.marcada)?;
-            tecnicas::ligacao(&c.painel.config(&c.contexto(n), cx))
+            c.painel.config(&c.contexto(n), cx).ligacao()
         };
         let Some(chave) = chave_de(nome) else {
             return Vec::new();

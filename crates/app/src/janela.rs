@@ -22,8 +22,8 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pii_veil_nucleo::{
-    ArquivoEntrada, Erro, Idioma, InspecaoArquivo, Opcoes, Progresso, Receita, Relatorio, Segredo,
-    Suspeita, Tipo, VERSAO_RECEITA,
+    ArquivoEntrada, Erro, Idioma, InspecaoArquivo, ModoChave, Opcoes, Progresso, Receita,
+    Relatorio, Segredo, Suspeita, Tipo, VERSAO_RECEITA,
 };
 
 use crate::erros;
@@ -119,7 +119,7 @@ pub struct Execucao {
 impl Execucao {
     /// Começa a acompanhar uma execução: o núcleo escreve no [`Progresso`] devolvido e a
     /// tela é redesenhada enquanto ela anda.
-    pub fn iniciar(cx: &mut Context<Janela>) -> (Execucao, Progresso) {
+    fn iniciar(cx: &mut Context<Janela>) -> (Execucao, Progresso) {
         let progresso = Arc::new(AtomicU32::new(0));
         let escrita = progresso.clone();
         let tique = cx.spawn(async move |this, cx| {
@@ -155,6 +155,9 @@ pub struct Janela {
     pub pasta: Entity<InputState>,
     pub execucao: Option<Execucao>,
     pub relatorio: Option<Relatorio>,
+    /// A receita carregada, enquanto ela define o tratamento (D50): arquivos abertos
+    /// depois seguem as colunas dela, e a seção `[cifra]` dela vai para a execução.
+    receita_carregada: Option<Receita>,
     pub erro: Option<SharedString>,
     pub preferencias: Preferencias,
     /// Chave gerada ou senha da cifragem reversível (D17).
@@ -205,6 +208,7 @@ impl Janela {
             pasta,
             execucao: None,
             relatorio: None,
+            receita_carregada: None,
             erro: None,
             preferencias,
             escolha_chave,
@@ -354,11 +358,27 @@ impl Janela {
                 bloqueada: c.cifra_reversivel_bloqueada,
                 curtos: c.valores_curtos,
             };
-            let painel = Painel::novo(tecnicas::padrao(&ctx), &ctx, window, cx);
+            // Com uma receita carregada, as colunas dela mandam (D50): a coluna de mesmo
+            // nome recebe a configuração da receita, e nenhuma outra é pré-marcada.
+            let da_receita = self
+                .receita_carregada
+                .as_ref()
+                .map(|r| r.colunas.iter().find(|cfg| cfg.nome == c.nome));
+            let (painel, marcada) = match da_receita {
+                Some(Some(cfg)) => (Painel::de_receita(cfg, &ctx, window, cx), true),
+                Some(None) => (
+                    Painel::novo(tecnicas::padrao(&ctx), &ctx, window, cx),
+                    false,
+                ),
+                None => (
+                    Painel::novo(tecnicas::padrao(&ctx), &ctx, window, cx),
+                    c.suspeita.is_some(),
+                ),
+            };
             self.colunas.insert(
                 c.nome.clone(),
                 Coluna {
-                    marcada: c.suspeita.is_some(),
+                    marcada,
                     aberta: true,
                     tipo: c.tipo,
                     suspeita: c.suspeita,
@@ -388,6 +408,7 @@ impl Janela {
             saida,
         });
         self.somar_dominios();
+        self.sincronizar_tabelas(cx);
         self.atualizar_placeholders(window, cx);
         self.config_mudou(cx);
     }
@@ -397,6 +418,10 @@ impl Janela {
             return;
         }
         self.arquivos.remove(indice);
+        if self.arquivos.is_empty() {
+            // Sem arquivos, recomeça: os próximos voltam a ter as suspeitas pré-marcadas.
+            self.receita_carregada = None;
+        }
         let nomes: std::collections::HashSet<String> = self.nomes_em_ordem().into_iter().collect();
         self.colunas.retain(|n, _| nomes.contains(n));
         self.somar_dominios();
@@ -474,7 +499,9 @@ impl Janela {
 
     // ------------------------------------------------------------ receita
 
-    /// A receita da configuração atual: colunas marcadas, na ordem dos arquivos.
+    /// A receita da configuração atual: colunas marcadas, na ordem dos arquivos. A seção
+    /// `[cifra]` é a da receita carregada, se houver: com a mesma senha, a execução
+    /// reaproveita o sal e chega à mesma chave (D13), como na linha de comando.
     pub fn receita(&self, cx: &App) -> Receita {
         let colunas = self
             .nomes_em_ordem()
@@ -487,8 +514,25 @@ impl Janela {
         Receita {
             versao: VERSAO_RECEITA,
             idioma: Some(idioma(cx)),
-            cifra: None,
+            cifra: self
+                .receita_carregada
+                .as_ref()
+                .and_then(|r| r.cifra.clone()),
             colunas,
+        }
+    }
+
+    /// A receita para "Salvar receita como…": depois de executar, com a seção `[cifra]`
+    /// que a execução usou (a mesma da receita gravada ao lado da saída), para que a
+    /// receita salva também sirva para reverter.
+    fn receita_para_salvar(&self, cx: &App) -> Receita {
+        let receita = self.receita(cx);
+        match &self.relatorio {
+            Some(rel) => Receita {
+                cifra: rel.cifra.clone(),
+                ..receita
+            },
+            None => receita,
         }
     }
 
@@ -542,12 +586,19 @@ impl Janela {
             let msg = tf(cx, "receita_ausentes", &[("colunas", &ausentes.join(", "))]);
             window.push_notification(Notification::warning(msg), cx);
         }
+        // O modo da chave segue a receita: senha, se ela foi cifrada com senha.
+        let senha = receita
+            .cifra
+            .as_ref()
+            .is_some_and(|c| c.modo == ModoChave::Senha);
+        self.escolha_chave.escolher(senha, window, cx);
+        self.receita_carregada = Some(receita);
         self.sincronizar_tabelas(cx);
         self.config_mudou(cx);
     }
 
     pub fn salvar_receita(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let receita = self.receita(cx);
+        let receita = self.receita_para_salvar(cx);
         let pasta = self
             .pasta_destino(cx)
             .or_else(|| {
@@ -613,12 +664,7 @@ impl Janela {
 
     /// Nome de saída padrão, com o sufixo do idioma (D24): `pacientes_tratado.csv`.
     pub fn nome_padrao(cx: &App, entrada: &Path) -> String {
-        let radical = entrada.file_stem().unwrap_or_default().to_string_lossy();
-        let sufixo = t(cx, "sufixo");
-        match entrada.extension() {
-            Some(ext) => format!("{radical}_{sufixo}.{}", ext.to_string_lossy()),
-            None => format!("{radical}_{sufixo}"),
-        }
+        nome_com_sufixo(entrada, &[], &t(cx, "sufixo"))
     }
 
     fn atualizar_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -663,22 +709,39 @@ impl Janela {
                 ArquivoEntrada::new(&a.inspecao.caminho).com_saida(nome)
             })
             .collect();
-        let (execucao, progresso) = Execucao::iniciar(cx);
+        let (pasta_saida, idioma) = (self.pasta_destino(cx), idioma(cx));
         // O segredo vai para a thread da execução e é solto (e apagado) lá.
-        let opcoes = Opcoes {
-            pasta_saida: self.pasta_destino(cx),
-            progresso: Some(progresso),
-            idioma: idioma(cx),
-            segredo,
-            ..Opcoes::default()
-        };
-        let tarefa =
-            cx.background_spawn(
-                async move { pii_veil_nucleo::executar(&receita, &entradas, &opcoes) },
-            );
+        self.em_segundo_plano(
+            move |progresso| {
+                let opcoes = Opcoes {
+                    pasta_saida,
+                    progresso: Some(progresso),
+                    idioma,
+                    segredo,
+                    ..Opcoes::default()
+                };
+                pii_veil_nucleo::executar(&receita, &entradas, &opcoes)
+            },
+            Self::fim_execucao,
+            window,
+            cx,
+        );
+    }
+
+    /// Roda uma operação do núcleo (executar ou reverter) em segundo plano, com a barra
+    /// de progresso, e entrega o resultado a `fim` de volta na interface.
+    pub fn em_segundo_plano(
+        &mut self,
+        operacao: impl FnOnce(Progresso) -> Result<Relatorio, Erro> + Send + 'static,
+        fim: fn(&mut Self, Result<Relatorio, Erro>, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (execucao, progresso) = Execucao::iniciar(cx);
+        let tarefa = cx.background_spawn(async move { operacao(progresso) });
         cx.spawn_in(window, async move |this, cx| {
             let resultado = tarefa.await;
-            let _ = this.update_in(cx, |j, window, cx| j.fim_execucao(resultado, window, cx));
+            let _ = this.update_in(cx, |j, window, cx| fim(j, resultado, window, cx));
         })
         .detach();
         self.execucao = Some(execucao);
@@ -739,9 +802,23 @@ impl Janela {
         self.atualizar_placeholders(window, cx);
         self.escolha_chave.atualizar_textos(window, cx);
         self.reversao.atualizar_textos(window, cx);
-        // Receita e relatório saem no idioma escolhido (D30): um relatório já exibido
-        // foi gravado no idioma anterior.
-        self.config_mudou(cx);
+        // Só os textos da tela mudam: um resultado já gravado continua válido, e só as
+        // próximas receitas e relatórios saem no novo idioma (D30).
+        cx.notify();
+    }
+}
+
+/// `<radical><_sufixo>.<extensão>` a partir de um arquivo, tirando antes do radical o
+/// primeiro dos `tirar` que o termine: `pacientes_tratado.csv` → `pacientes_restaurado.csv`.
+pub fn nome_com_sufixo(entrada: &Path, tirar: &[String], sufixo: &str) -> String {
+    let radical = entrada.file_stem().unwrap_or_default().to_string_lossy();
+    let radical = tirar
+        .iter()
+        .find_map(|t| radical.strip_suffix(t.as_str()))
+        .unwrap_or(&radical);
+    match entrada.extension() {
+        Some(ext) => format!("{radical}_{sufixo}.{}", ext.to_string_lossy()),
+        None => format!("{radical}_{sufixo}"),
     }
 }
 

@@ -15,8 +15,15 @@ pub enum Erro {
         fonte: std::io::Error,
     },
 
-    #[error("receita inválida: {0}")]
-    Receita(String),
+    /// Receita que não pôde ser lida. Só diz onde e que tipo de problema há — nunca o
+    /// texto do arquivo, que pode ser um arquivo de dados escolhido por engano (D32).
+    #[error("receita inválida{}: {problema}", local(*.linha, *.coluna))]
+    Receita {
+        problema: ProblemaReceita,
+        /// Linha e coluna (a partir de 1) do problema no arquivo, quando conhecidas.
+        linha: Option<usize>,
+        coluna: Option<usize>,
+    },
 
     #[error("versão de receita não suportada: {0} (esperada: {esperada})", esperada = crate::VERSAO_RECEITA)]
     VersaoReceita(u32),
@@ -143,11 +150,43 @@ pub enum Erro {
     ReceitaSemCifra,
 }
 
+/// O tipo de problema de uma receita inválida.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, thiserror::Error)]
+pub enum ProblemaReceita {
+    #[error("o arquivo não é um TOML válido")]
+    Sintaxe,
+    #[error("há um campo desconhecido")]
+    CampoDesconhecido,
+    #[error("falta um campo obrigatório")]
+    CampoAusente,
+    #[error("um valor não é do tipo esperado ou não está entre os aceitos")]
+    ValorInvalido,
+    #[error("parâmetros de senha inválidos na seção [cifra]")]
+    ParametrosDeSenha,
+}
+
+fn local(linha: Option<usize>, coluna: Option<usize>) -> String {
+    match (linha, coluna) {
+        (Some(l), Some(c)) => format!(" (linha {l}, coluna {c})"),
+        (Some(l), None) => format!(" (linha {l})"),
+        _ => String::new(),
+    }
+}
+
 impl Erro {
     pub(crate) fn io(caminho: &Path, fonte: std::io::Error) -> Self {
         Erro::Io {
             caminho: caminho.to_path_buf(),
             fonte,
+        }
+    }
+
+    /// Receita inválida sem posição conhecida.
+    pub(crate) fn receita(problema: ProblemaReceita) -> Self {
+        Erro::Receita {
+            problema,
+            linha: None,
+            coluna: None,
         }
     }
 }
