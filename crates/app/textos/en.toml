@@ -137,7 +137,67 @@ abrir_pasta = "Open folder"
 # Revert
 reverter_titulo = "↺ Revert"
 reverter_dica = "Recovers the original values of reversibly encrypted columns, using the recipe and the key (or passphrase)."
-reverter_em_breve = "Revert mode arrives together with reversible encryption."
+rev_arquivos = "Treated files"
+rev_escolher_arquivos = "Choose files…"
+rev_nenhum_arquivo = "No file chosen."
+rev_receita = "Recipe"
+rev_receita_dica = """
+The recipe saved together with the treated file (….receita.toml).
+It says which columns were encrypted and how to check the key — it never contains the key."""
+rev_recuperavel = "recoverable"
+rev_nao_recuperavel = "not recoverable"
+rev_curtos_redigidos = "redacted short values do not come back"
+rev_nada_a_recuperar = "No column in this recipe uses reversible encryption: there is nothing to recover."
+rev_chave = "Key"
+rev_senha = "Passphrase"
+rev_chave_ou_senha = "Key or passphrase"
+rev_chave_placeholder = "XXXXXXXX-XXXXXXXX-…"
+rev_pasta_padrao = "The folder of each treated file"
+rev_botao = "Revert"
+rev_selecione = "Select the treated file and the recipe."
+rev_sucesso = "Reverted successfully. Saved as {arquivos}."
+rev_nao_recuperaveis = "{arquivo}: not recoverable, kept as in the treated file — {colunas}"
+rev_ausentes = "{arquivo}: recipe columns missing — {colunas}"
+sufixo_restaurado = "restored"
+
+# Encryption (D4, D5, D17–D19, D35)
+cifra_sempre_consistente = "Consistency always on: required to revert."
+cifra_valores_curtos = "Short values"
+cifra_dica_valores_curtos = """
+The column passes the threshold, but some values are short.
+Encrypting them keeps reversibility, with weak protection.
+Redacting them is safe, but they can’t be reverted.
+The report says how many were affected."""
+cifra_n_curtos = "{n} value(s) in this column have fewer than 1 million possibilities."
+cifra_curtos_cifrar = "Encrypt anyway (reversible, weak protection)"
+cifra_curtos_redigir = "Redact (safe, not reversible)"
+cifra_consistente = "Consistent"
+cifra_dica_consistente = """
+On: the same value always becomes the same substitute, within this run and across its files. Counts and joins keep working.
+Off: each occurrence gets an independent substitute — safer, but counts and joins stop working.
+Risk when on: value frequencies remain visible."""
+cifra_bloqueada = "Reversible encryption blocked for this column: most values have fewer than 1 million possibilities."
+cifra_dica_bloqueada = """
+With few possible values (e.g. sex, short codes), format-preserving encryption becomes a shuffle of a few pieces and can be broken without the key.
+Threshold: 1 million values (NIST SP 800-38G Rev.1).
+Use substitution, redaction or shuffle."""
+cifra_opcao_bloqueada = "{tecnica} — blocked"
+chave_titulo = "Reversible encryption key"
+chave_dica = """
+A single key covers the whole run.
+It is not stored anywhere: keep it yourself."""
+chave_gerar = "Generate a random key (recommended)"
+chave_senha = "Use a passphrase"
+chave_senha_placeholder = "Long passphrase (16+ characters)"
+chave_confirmar_placeholder = "Repeat the passphrase"
+chave_senha_aviso = "Use a long passphrase (16+ characters). Short passphrases can be brute-forced."
+chave_senhas_diferentes = "The passphrases do not match."
+chave_modal_titulo = "Save this key now"
+chave_modal_texto = "It is not stored anywhere and will not be shown again. Without it, reverting is impossible."
+chave_copiar = "Copy"
+chave_copiada = "Copied. It will be cleared from the clipboard in {s} s."
+chave_copia_falhou = "Could not use the clipboard. Try again."
+chave_guardei = "I saved the key"
 
 # Errors (never contain data values, D32)
 erro_io = "Could not access {caminho}: {motivo}"

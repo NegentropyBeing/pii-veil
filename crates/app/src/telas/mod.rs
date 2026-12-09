@@ -1,8 +1,9 @@
 //! As telas do assistente, uma por etapa, e o modo Reverter.
 
 mod abrir;
+pub mod chave;
 mod configurar;
-mod executar;
+pub mod executar;
 pub mod previa;
 mod relatorio;
-mod reverter;
+pub mod reverter;

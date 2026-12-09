@@ -6,6 +6,7 @@
 //! `match` abaixo. O resto da etapa (bloco expansível, escolha da técnica, "antes →
 //! depois", receita) não muda.
 
+pub mod cifra;
 mod redacao;
 
 use gpui_kit::{AnyElement, App, Context, IntoElement as _, SharedString, Window};
@@ -19,6 +20,8 @@ use crate::ui;
 /// O estado dos parâmetros de uma coluna.
 pub enum Painel {
     Redacao(redacao::Redacao),
+    CifraReversivel(cifra::CifraReversivel),
+    CifraIrreversivel(cifra::CifraIrreversivel),
     /// Técnica vinda de uma receita que esta versão ainda não sabe editar: os parâmetros
     /// são usados exatamente como vieram.
     DaReceita(ConfigColuna),
@@ -26,8 +29,12 @@ pub enum Painel {
 
 /// As técnicas oferecidas para um tipo de coluna, na ordem do protótipo. Só as
 /// compatíveis com o tipo aparecem (história 14).
-pub fn oferecidas(_tipo: Tipo) -> Vec<NomeTecnica> {
-    vec![NomeTecnica::Redacao]
+pub fn oferecidas(tipo: Tipo) -> Vec<NomeTecnica> {
+    let mut lista = vec![NomeTecnica::Redacao];
+    if cifra::serve(tipo) {
+        lista.extend([NomeTecnica::CifraReversivel, NomeTecnica::CifraIrreversivel]);
+    }
+    lista
 }
 
 /// A técnica sugerida ao marcar uma coluna.
@@ -88,6 +95,10 @@ pub struct Coluna<'a> {
     pub tipo: Tipo,
     /// Primeiros valores do arquivo, para escolher padrões (ex.: formato de data).
     pub amostra: &'a [Option<String>],
+    /// Cifragem reversível bloqueada em algum arquivo (D19).
+    pub bloqueada: bool,
+    /// Valores curtos somados em todos os arquivos (D35).
+    pub curtos: usize,
 }
 
 impl Painel {
@@ -100,6 +111,12 @@ impl Painel {
         match tecnica {
             NomeTecnica::Redacao => {
                 Painel::Redacao(redacao::Redacao::nova(None, coluna, window, cx))
+            }
+            NomeTecnica::CifraReversivel => {
+                Painel::CifraReversivel(cifra::CifraReversivel::nova(None))
+            }
+            NomeTecnica::CifraIrreversivel => {
+                Painel::CifraIrreversivel(cifra::CifraIrreversivel::nova(None))
             }
             outra => Painel::DaReceita(config_basica(coluna.nome, outra)),
         }
@@ -115,6 +132,12 @@ impl Painel {
             NomeTecnica::Redacao => {
                 Painel::Redacao(redacao::Redacao::nova(Some(cfg), coluna, window, cx))
             }
+            NomeTecnica::CifraReversivel => {
+                Painel::CifraReversivel(cifra::CifraReversivel::nova(Some(cfg)))
+            }
+            NomeTecnica::CifraIrreversivel => {
+                Painel::CifraIrreversivel(cifra::CifraIrreversivel::nova(Some(cfg)))
+            }
             _ => Painel::DaReceita(ConfigColuna {
                 nome: coluna.nome.to_string(),
                 ..cfg.clone()
@@ -125,6 +148,8 @@ impl Painel {
     pub fn tecnica(&self) -> NomeTecnica {
         match self {
             Painel::Redacao(_) => NomeTecnica::Redacao,
+            Painel::CifraReversivel(_) => NomeTecnica::CifraReversivel,
+            Painel::CifraIrreversivel(_) => NomeTecnica::CifraIrreversivel,
             Painel::DaReceita(cfg) => cfg.tecnica,
         }
     }
@@ -133,6 +158,8 @@ impl Painel {
     pub fn config(&self, coluna: &Coluna, cx: &App) -> ConfigColuna {
         match self {
             Painel::Redacao(r) => r.config(coluna, cx),
+            Painel::CifraReversivel(c) => c.config(coluna),
+            Painel::CifraIrreversivel(c) => c.config(coluna),
             Painel::DaReceita(cfg) => cfg.clone(),
         }
     }
@@ -141,6 +168,8 @@ impl Painel {
     pub fn render(&self, coluna: &Coluna, cx: &mut Context<Janela>) -> AnyElement {
         match self {
             Painel::Redacao(r) => r.render(coluna, cx).into_any_element(),
+            Painel::CifraReversivel(c) => c.render(coluna, cx).into_any_element(),
+            Painel::CifraIrreversivel(c) => c.render(coluna, cx).into_any_element(),
             Painel::DaReceita(_) => {
                 ui::nota(paleta(cx), t(cx, "receita_sem_painel")).into_any_element()
             }

@@ -168,10 +168,13 @@ impl Janela {
             .map(|tec| {
                 let janela = janela.clone();
                 let n = nome.to_string();
+                // Cifragem reversível bloqueada (D19): aparece, mas não pode ser escolhida.
+                let (rotulo, desabilitada) = tecnicas::cifra::opcao(tec, &ctx, cx)
+                    .unwrap_or_else(|| (tecnicas::nome(cx, tec), false));
                 Opcao {
-                    rotulo: tecnicas::nome(cx, tec),
+                    rotulo,
                     marcada: tec == tecnica,
-                    desabilitada: false,
+                    desabilitada,
                     ao_escolher: Rc::new(move |window, cx| {
                         let _ = janela.update(cx, |j, cx| j.trocar_tecnica(&n, tec, window, cx));
                     }),
@@ -247,6 +250,7 @@ impl Janela {
                     opcoes,
                 ))),
             )
+            .children(tecnicas::cifra::aviso_bloqueada(&ctx, cx))
             .child(c.painel.render(&ctx, cx))
             .when_some(problema, |d, msg| {
                 d.child(
