@@ -20,7 +20,7 @@ use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 use crate::tabela::{Arquivo, Mudanca};
 use crate::tecnicas::{self, Contexto, Resultado};
 use crate::tipos::{self, Tipo};
-use crate::{Erro, Idioma};
+use crate::{Erro, Idioma, ProblemaReceita};
 
 /// Sufixo do nome de saída do Executar quando nenhum nome é informado (D24).
 pub const SUFIXO_PADRAO: &str = "_tratado";
@@ -422,7 +422,7 @@ fn mestra_de_senha(senha: &str, cifra: &CifraReceita) -> Result<(Mestra, bool), 
     if senha.is_empty() {
         return Err(Erro::SenhaVazia);
     }
-    let invalida = || Erro::Receita("parâmetros de senha inválidos na seção [cifra]".into());
+    let invalida = || Erro::receita(ProblemaReceita::ParametrosDeSenha);
     let sal = cifra
         .sal
         .as_deref()

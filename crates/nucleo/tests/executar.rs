@@ -368,16 +368,67 @@ fn receita_rejeita_erros_de_configuracao() {
     ));
     assert!(matches!(
         Receita::de_toml("versao = 1\nchave = \"x\""),
-        Err(Erro::Receita(_))
+        Err(Erro::Receita { .. })
     ));
     assert!(matches!(
         Receita::de_toml("versao = 1\n[[colunas]]\nnome = \"a\"\ntecnica = \"magia\""),
-        Err(Erro::Receita(_))
+        Err(Erro::Receita { .. })
     ));
     assert!(matches!(
         Receita::de_toml(&format!("versao = 1\n{}", redigir(&["a", "a"]))),
         Err(Erro::ColunaRepetidaNaReceita(_))
     ));
+}
+
+#[test]
+fn erro_de_receita_nao_mostra_o_conteudo_do_arquivo() {
+    use pii_veil_nucleo::ProblemaReceita;
+
+    // Um arquivo de dados escolhido por engano como receita, ou uma receita com valores
+    // estranhos: a mensagem diz onde e que tipo de problema há, nunca o texto (D32).
+    let casos = [
+        (
+            "nome,cpf\nMaria Secreta,123.456.789-09\n",
+            ProblemaReceita::Sintaxe,
+            1,
+        ),
+        (
+            "versao = 1\nMaria_Secreta = \"123.456.789-09\"\n",
+            ProblemaReceita::CampoDesconhecido,
+            2,
+        ),
+        (
+            "versao = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::ValorInvalido,
+            1,
+        ),
+        (
+            "versao = 1\n\n[[colunas]]\nnome = \"a\"\ntecnica = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::ValorInvalido,
+            5,
+        ),
+        (
+            "versao = 1\n[[colunas]]\nnome = \"Maria Secreta 123.456.789-09\"\n",
+            ProblemaReceita::CampoAusente,
+            2,
+        ),
+    ];
+    for (texto, esperado, linha_esperada) in casos {
+        let erro = Receita::de_toml(texto).unwrap_err();
+        let mensagem = format!("{erro} {erro:?}");
+        for vazado in ["Maria", "Secreta", "123.456", "789-09", "nome,cpf"] {
+            assert!(!mensagem.contains(vazado), "vazou {vazado:?}: {mensagem}");
+        }
+        match erro {
+            Erro::Receita {
+                problema, linha, ..
+            } => {
+                assert_eq!(problema, esperado, "{texto}");
+                assert_eq!(linha, Some(linha_esperada), "{texto}");
+            }
+            outro => panic!("erro inesperado: {outro:?}"),
+        }
+    }
 }
 
 #[test]

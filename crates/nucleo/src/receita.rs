@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Erro, Idioma, Tipo};
+use crate::{Erro, Idioma, ProblemaReceita, Tipo};
 
 /// Versão atual do formato da receita.
 pub const VERSAO_RECEITA: u32 = 1;
@@ -269,7 +269,7 @@ impl Receita {
     }
 
     pub fn de_toml(texto: &str) -> Result<Self, Erro> {
-        let receita: Receita = toml::from_str(texto).map_err(|e| Erro::Receita(e.to_string()))?;
+        let receita = ler_toml(texto)?;
         if receita.versao != VERSAO_RECEITA {
             return Err(Erro::VersaoReceita(receita.versao));
         }
@@ -300,5 +300,44 @@ impl Receita {
         );
         let corpo = toml::to_string_pretty(self).expect("a receita sempre é serializável");
         format!("{cabecalho}{corpo}")
+    }
+}
+
+/// Lê o TOML da receita. A mensagem do `toml` cita a linha do arquivo — que pode ser de
+/// um arquivo de dados escolhido por engano —, então só a posição e o tipo de problema
+/// são guardados (D32).
+fn ler_toml(texto: &str) -> Result<Receita, Erro> {
+    let erro = match toml::from_str::<toml::Table>(texto) {
+        Err(e) => (ProblemaReceita::Sintaxe, e),
+        Ok(_) => match toml::from_str::<Receita>(texto) {
+            Ok(receita) => return Ok(receita),
+            Err(e) => (problema_de_estrutura(e.message()), e),
+        },
+    };
+    let (problema, e) = erro;
+    let (linha, coluna) = match e.span() {
+        Some(trecho) => {
+            let antes = texto.get(..trecho.start).unwrap_or(texto);
+            let linha = antes.matches('\n').count() + 1;
+            let coluna = antes.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+            (Some(linha), Some(coluna))
+        }
+        None => (None, None),
+    };
+    Err(Erro::Receita {
+        problema,
+        linha,
+        coluna,
+    })
+}
+
+/// O tipo de problema, pelas mensagens padronizadas do serde (o texto em si é descartado).
+fn problema_de_estrutura(mensagem: &str) -> ProblemaReceita {
+    if mensagem.starts_with("unknown field") {
+        ProblemaReceita::CampoDesconhecido
+    } else if mensagem.starts_with("missing field") {
+        ProblemaReceita::CampoAusente
+    } else {
+        ProblemaReceita::ValorInvalido
     }
 }

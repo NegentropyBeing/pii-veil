@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use gpui_kit::{App, SharedString};
-use pii_veil_nucleo::{Erro, Tipo};
+use pii_veil_nucleo::{Erro, ProblemaReceita, Tipo};
 
 use crate::textos::{t, tf};
 
@@ -30,6 +30,17 @@ pub fn nome_tipo(cx: &App, tipo: Tipo) -> SharedString {
     )
 }
 
+/// O tipo de problema de uma receita inválida — nunca o texto do arquivo (D32).
+fn problema_receita(p: ProblemaReceita) -> &'static str {
+    match p {
+        ProblemaReceita::Sintaxe => "receita_problema_sintaxe",
+        ProblemaReceita::CampoDesconhecido => "receita_problema_campo_desconhecido",
+        ProblemaReceita::CampoAusente => "receita_problema_campo_ausente",
+        ProblemaReceita::ValorInvalido => "receita_problema_valor_invalido",
+        ProblemaReceita::ParametrosDeSenha => "receita_problema_parametros_de_senha",
+    }
+}
+
 pub fn mensagem(cx: &App, e: &Erro) -> SharedString {
     let tipo = |t: &Tipo| nome_tipo(cx, *t).to_string();
     match e {
@@ -38,7 +49,27 @@ pub fn mensagem(cx: &App, e: &Erro) -> SharedString {
             "erro_io",
             &[("caminho", &caminho(c)), ("motivo", &fonte.to_string())],
         ),
-        Erro::Receita(motivo) => tf(cx, "erro_receita", &[("motivo", motivo)]),
+        Erro::Receita {
+            problema,
+            linha,
+            coluna,
+        } => {
+            let local = match (linha, coluna) {
+                (Some(l), Some(c)) => tf(
+                    cx,
+                    "erro_receita_local",
+                    &[("linha", &l.to_string()), ("coluna", &c.to_string())],
+                )
+                .to_string(),
+                _ => String::new(),
+            };
+            let motivo = t(cx, problema_receita(*problema));
+            tf(
+                cx,
+                "erro_receita",
+                &[("local", &local), ("motivo", &motivo)],
+            )
+        }
         Erro::VersaoReceita(v) => tf(cx, "erro_versao_receita", &[("versao", &v.to_string())]),
         Erro::ColunaRepetidaNaReceita(c) => {
             tf(cx, "erro_coluna_repetida_receita", &[("coluna", c)])

@@ -42,8 +42,12 @@ pub fn apagar_se_ainda(copia: &Copia, cx: &mut App) {
     }
     #[cfg(not(windows))]
     {
-        let atual = cx.read_from_clipboard().and_then(|c| c.text());
-        if atual.as_deref() == Some(copia.0.as_str()) {
+        // O conteúdo lido pode ser a chave: fica em memória apagada ao sair de escopo.
+        let atual = cx
+            .read_from_clipboard()
+            .and_then(|c| c.text())
+            .map(zeroize::Zeroizing::new);
+        if atual.as_ref().map(|a| a.as_str()) == Some(copia.0.as_str()) {
             cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(String::new()));
         }
     }

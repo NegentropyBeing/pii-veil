@@ -30,7 +30,7 @@ mod tabela;
 mod tecnicas;
 mod tipos;
 
-pub use erro::Erro;
+pub use erro::{Erro, ProblemaReceita};
 pub use executar::{
     ArquivoEntrada, ChaveGerada, Opcoes, Progresso, Segredo, executar, reverter, simular,
 };

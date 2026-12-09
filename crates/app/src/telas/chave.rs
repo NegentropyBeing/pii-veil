@@ -25,6 +25,9 @@ use crate::ui;
 pub struct EstadoChave {
     /// A chave à espera de ser guardada; solta (e apagada da memória) ao fechar.
     exibida: Option<ChaveGerada>,
+    /// O texto exibido, criado uma vez ao mostrar a chave (não a cada desenho) e solto
+    /// junto com ela (D55: este texto do GPUI não pode ser apagado por nós).
+    texto: Option<SharedString>,
     copiada: bool,
     /// Cópia na área de transferência que ainda precisa ser apagada.
     copia: Option<Copia>,
@@ -33,6 +36,7 @@ pub struct EstadoChave {
 
 impl Janela {
     pub fn mostrar_chave(&mut self, chave: ChaveGerada) {
+        self.chave.texto = Some(SharedString::from(chave.texto().to_string()));
         self.chave.exibida = Some(chave);
         self.chave.copiada = false;
     }
@@ -68,15 +72,15 @@ impl Janela {
     fn guardei_chave(&mut self, cx: &mut Context<Self>) {
         // `ChaveGerada` apaga o texto da memória ao ser solta.
         self.chave.exibida = None;
+        self.chave.texto = None;
         self.chave.copiada = false;
         cx.notify();
     }
 
     /// A janela da chave sobre a tela, enquanto ela não foi guardada.
     pub fn render_chave(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let chave = self.chave.exibida.as_ref()?;
+        let texto = self.chave.texto.clone()?;
         let p = paleta(cx);
-        let texto = SharedString::from(chave.texto().to_string());
         let modal = v_flex()
             .id("modal-chave")
             .w_full()
