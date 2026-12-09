@@ -336,6 +336,27 @@ fn colunas_com_dominio_pequeno_sao_bloqueadas_e_inspecionar_avisa() {
 }
 
 #[test]
+fn inspecionar_conta_os_valores_curtos_de_cada_coluna() {
+    // "ana" (3 letras) e "F"/"M" têm menos de 1 milhão de possibilidades; nomes
+    // completos não. Datas e decimais não se cifram: não há curtos a contar.
+    let conteudo = "nome;sexo;valor;nascimento\n\
+                    Maria Souza;F;10.5;1990-01-02\n\
+                    ana;M;;1985-03-04\n\
+                    ;F;7.25;\n\
+                    Beatriz Costa;;1.0;2001-12-31\n";
+    let dir = TempDir::new().unwrap();
+    let p = dir.path().join("d.csv");
+    fs::write(&p, conteudo).unwrap();
+    let i = inspecionar(&[p]).unwrap();
+    let curtos: Vec<(usize, bool)> = i.arquivos[0]
+        .colunas
+        .iter()
+        .map(|c| (c.valores_curtos, c.cifra_reversivel_bloqueada))
+        .collect();
+    assert_eq!(curtos, [(1, false), (3, true), (0, false), (0, false)]);
+}
+
+#[test]
 fn valores_curtos_cifrados_ou_redigidos() {
     let conteudo = "nome\nMaria Souza\nJoão Pereira Lima\nana\nBeatriz Costa\n";
     let t = tratar(
