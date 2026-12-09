@@ -1,0 +1,4 @@
+# Toolchain fixado (D28/plano): o GPUI usa APIs estabilizadas no Rust 1.100.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
