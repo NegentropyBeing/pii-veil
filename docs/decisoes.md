@@ -76,6 +76,8 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 - **D39 — Formatos de receita e relatório:** receita em **TOML**; relatório em **Markdown** (`<saída>.relatorio.md`).
 - **D40 — Delimitador e codificação automáticos:** o delimitador (`,` `;` tab `|`) é detectado na primeira linha; arquivos que não são UTF-8 válido são tratados como **Windows-1252** (padrão do Excel em português) e gravados na mesma codificação.
 
+- **D41 — Toolchain e executável portátil:** Rust fixado em 1.100.1 por projeto (`rust-toolchain.toml`; o GPUI usa APIs estabilizadas nessa versão). Executáveis Windows embutem o runtime do C (`crt-static`), para rodar sem instalar o Visual C++ Redistributable.
+
 ## Fatos técnicos levantados
 
 - GPUI no Windows usa DirectX 11; Zed afirma disponibilidade desde o Windows 7, inclusive em VMs. Windows 10 não é declarado oficialmente como testado. Comportamento sem GPU (WARP/RDP) não verificado.

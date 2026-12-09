@@ -1,0 +1,4 @@
+# Runtime do C estático: o .exe roda em outra máquina Windows sem instalar o
+# Visual C++ Redistributable (teste no Windows 10, issue #4; distribuição, #14).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
