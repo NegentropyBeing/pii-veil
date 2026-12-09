@@ -43,7 +43,7 @@ pub const VERSAO_RECEITA: u32 = 1;
 /// [[colunas]]
 /// nome = "cpf"
 /// tecnica = "substituicao"
-/// substituto = "cpf"      # "nome", "cpf" ou "cnpj"
+/// substituto = "cpf"      # "nome", "cpf", "cnpj" ou "mascara" (com mascara = "#######A")
 /// consistente = true      # padrão
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -117,6 +117,10 @@ pub struct ConfigColuna {
     /// (colunas ligadas). Use nomes diferentes para desligar a ligação.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grupo: Option<String>,
+    /// Substituição com `substituto = "mascara"` (D16): `#` dígito, `A` maiúscula,
+    /// `a` minúscula, `*` letra ou dígito, `[ABC]`/`[A-F]` conjunto, `\x` literal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mascara: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,6 +159,8 @@ pub enum Substituto {
     Cpf,
     /// CNPJ (numérico ou alfanumérico) com dígitos verificadores sempre errados (D15).
     Cnpj,
+    /// Valor gerado conforme uma máscara da coluna (D16), ex.: `#######A`.
+    Mascara,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

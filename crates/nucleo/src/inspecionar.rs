@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::csv_bruto::{Codificacao, Documento};
 use crate::executar::cabecalho;
 use crate::tipos::{self, Tipo};
-use crate::{Erro, deteccao};
+use crate::{Erro, deteccao, mascara};
 
 /// Quantos valores não nulos de cada coluna entram na detecção por conteúdo.
 const AMOSTRA: usize = 1000;
@@ -35,6 +35,9 @@ pub struct InspecaoColuna {
     pub tipo: Tipo,
     pub nulos: usize,
     pub suspeita: Option<Suspeita>,
+    /// Máscara sugerida para substituição (D16), em colunas de texto cujos valores têm
+    /// quase todos o mesmo comprimento. Ex.: `#######A`, `###.###.###-##`.
+    pub mascara_sugerida: Option<String>,
 }
 
 /// Por que a coluna parece conter PII. É uma sugestão: a decisão é do usuário.
@@ -114,6 +117,9 @@ fn inspecionar_colunas(doc: &Documento) -> Vec<InspecaoColuna> {
             let amostra = &presentes[..presentes.len().min(AMOSTRA)];
             InspecaoColuna {
                 suspeita: suspeita(&nome, amostra, tipo),
+                mascara_sugerida: (tipo == Tipo::Texto)
+                    .then(|| mascara::sugerir(amostra))
+                    .flatten(),
                 nulos: valores.len() - presentes.len(),
                 nome,
                 tipo,

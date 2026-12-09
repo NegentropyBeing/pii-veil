@@ -15,6 +15,7 @@ use rand::rngs::StdRng;
 
 use crate::deteccao::sem_acentos;
 use crate::documentos::{dv_cnpj, dv_cpf, valor_cnpj};
+use crate::mascara::{Mascara, Posicao};
 use crate::nomes::{FEMININOS, MASCULINOS, SOBRENOMES};
 use crate::receita::Substituto;
 
@@ -325,15 +326,82 @@ fn substituir_documento(
 pub(crate) fn substituir(
     valor: &str,
     substituto: Substituto,
+    mascara: Option<&Mascara>,
     inteiro: bool,
     tabela: Option<&mut Tabela>,
     rng: &mut StdRng,
 ) -> (String, bool) {
-    match substituto {
-        Substituto::Nome => substituir_nome(valor, tabela, rng),
-        Substituto::Cpf => substituir_documento(valor, Documento::Cpf, inteiro, tabela, rng),
-        Substituto::Cnpj => substituir_documento(valor, Documento::Cnpj, inteiro, tabela, rng),
+    match (substituto, mascara) {
+        (Substituto::Nome, _) => substituir_nome(valor, tabela, rng),
+        (Substituto::Cpf, _) => substituir_documento(valor, Documento::Cpf, inteiro, tabela, rng),
+        (Substituto::Cnpj, _) => substituir_documento(valor, Documento::Cnpj, inteiro, tabela, rng),
+        (Substituto::Mascara, Some(m)) => substituir_mascara(valor, m, inteiro, tabela, rng),
+        (Substituto::Mascara, None) => (valor.to_string(), false),
     }
+}
+
+// ------------------------------------------------------------------ máscaras (D16)
+
+fn sortear(conjunto: &[char], rng: &mut StdRng) -> char {
+    conjunto[rng.random_range(0..conjunto.len())]
+}
+
+/// Valor que segue a máscara → gerado pela máscara. Fora dela (vício) → caractere a
+/// caractere: dígito vira dígito, maiúscula vira maiúscula, minúscula vira minúscula.
+fn gerar_mascara(valor: &str, mascara: &Mascara, inteiro: bool, rng: &mut StdRng) -> String {
+    let sem_zero = |conjunto: &[char]| -> Vec<char> {
+        conjunto.iter().copied().filter(|c| *c != '0').collect()
+    };
+    let primeiro_nao_zero = inteiro && !valor.starts_with('0');
+    if mascara.encaixa(valor) {
+        return mascara
+            .0
+            .iter()
+            .enumerate()
+            .map(|(i, p)| match p {
+                Posicao::Literal(c) => *c,
+                Posicao::Conjunto(cs) if i == 0 && primeiro_nao_zero && cs.len() > 1 => {
+                    sortear(&sem_zero(cs), rng)
+                }
+                Posicao::Conjunto(cs) => sortear(cs, rng),
+            })
+            .collect();
+    }
+    const D: [char; 10] = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+    valor
+        .chars()
+        .enumerate()
+        .map(|(i, c)| {
+            if c.is_ascii_digit() {
+                if i == 0 && primeiro_nao_zero {
+                    sortear(&D[1..], rng)
+                } else {
+                    sortear(&D, rng)
+                }
+            } else if c.is_uppercase() {
+                (b'A' + rng.random_range(0..26u8)) as char
+            } else if c.is_lowercase() {
+                (b'a' + rng.random_range(0..26u8)) as char
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+fn substituir_mascara(
+    valor: &str,
+    mascara: &Mascara,
+    inteiro: bool,
+    tabela: Option<&mut Tabela>,
+    rng: &mut StdRng,
+) -> (String, bool) {
+    canonico(
+        tabela,
+        valor,
+        || gerar_mascara(valor, mascara, inteiro, rng),
+        str::to_string,
+    )
 }
 
 #[cfg(test)]

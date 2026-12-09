@@ -28,3 +28,9 @@ nome = "cpf_paciente"
 tecnica = "substituicao"
 substituto = "cpf"
 tipo = "texto"
+
+[[colunas]]
+nome = "matricula"         # existe nos dois arquivos: mesma máscara = colunas ligadas
+tecnica = "substituicao"
+substituto = "mascara"
+mascara = "#######A"       # sugerida por: pii-veil inspecionar exemplos/pacientes.csv

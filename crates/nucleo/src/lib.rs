@@ -14,6 +14,7 @@ mod documentos;
 mod erro;
 mod executar;
 mod inspecionar;
+mod mascara;
 mod nomes;
 mod numeros;
 mod receita;

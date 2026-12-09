@@ -146,12 +146,18 @@ fn formatar_inspecao(inspecao: &Inspecao) -> String {
                     format!("⚠ {} ({origem})", s.categoria.nome())
                 }
             };
+            let mascara = c
+                .mascara_sugerida
+                .as_deref()
+                .map(|m| format!("  [máscara: {m}]"))
+                .unwrap_or_default();
             saida.push_str(&format!(
-                "  {:<largura$}  {:<8}  {:>6}  {}\n",
+                "  {:<largura$}  {:<8}  {:>6}  {}{}\n",
                 c.nome,
                 c.tipo.nome(),
                 c.nulos,
-                suspeita
+                suspeita,
+                mascara
             ));
         }
         let n = a.colunas.iter().filter(|c| c.suspeita.is_some()).count();
