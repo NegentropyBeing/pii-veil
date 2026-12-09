@@ -26,7 +26,10 @@ pub struct RelatorioArquivo {
     pub entrada: PathBuf,
     pub saida: PathBuf,
     pub codificacao: &'static str,
-    pub delimitador: char,
+    /// Delimitador do CSV/TSV (`None` em Parquet e XLSX).
+    pub delimitador: Option<char>,
+    /// XLSX regravado: o que se perdeu (D12). Vazio quando o arquivo foi copiado intacto.
+    pub perdas: Vec<String>,
     /// Registros de dados (sem o cabeçalho).
     pub registros: usize,
     pub colunas: Vec<RelatorioColuna>,
@@ -39,6 +42,8 @@ pub struct RelatorioArquivo {
 #[derive(Debug, Clone, PartialEq)]
 pub struct RelatorioColuna {
     pub nome: String,
+    /// Aba (XLSX).
+    pub aba: Option<String>,
     pub tipo: Tipo,
     pub tecnica: NomeTecnica,
     /// Valores não nulos que passaram pela técnica.
@@ -67,7 +72,8 @@ fn celula(texto: &str) -> String {
     texto.replace('|', "\\|")
 }
 
-fn delimitador(c: char) -> &'static str {
+fn delimitador(c: Option<char>) -> &'static str {
+    let Some(c) = c else { return "—" };
     match c {
         ',' => "vírgula (`,`)",
         ';' => "ponto e vírgula (`;`)",
@@ -119,7 +125,10 @@ impl Relatorio {
                     let _ = writeln!(
                         md,
                         "| {} | {} | {} | {} | {} | {} |",
-                        celula(&c.nome),
+                        celula(&match &c.aba {
+                            Some(aba) => format!("{aba} › {}", c.nome),
+                            None => c.nome.clone(),
+                        }),
                         c.tipo.nome(),
                         c.tecnica.nome(),
                         c.tratados,
@@ -156,6 +165,13 @@ impl Relatorio {
                         "Ignorados: valores que não puderam ser interpretados no tipo da coluna e ficaram como estavam.\n"
                     );
                 }
+            }
+            if !a.perdas.is_empty() {
+                let _ = writeln!(md, "Perdas ao regravar o .xlsx:\n");
+                for p in &a.perdas {
+                    let _ = writeln!(md, "- {p}");
+                }
+                let _ = writeln!(md);
             }
             if !a.nao_recuperaveis.is_empty() {
                 let nomes: Vec<String> = a

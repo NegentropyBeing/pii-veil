@@ -58,6 +58,11 @@ impl Data {
     }
 }
 
+/// Dias desde 1970-01-01 de uma data do calendário.
+pub(crate) fn dias_de(a: i64, m: i64, d: i64) -> i64 {
+    dias_desde_civil(a, m, d)
+}
+
 /// Primeiro dia do mês (`ano = false`) ou do ano (`ano = true`).
 pub(crate) fn truncar(dias: i64, ano: bool) -> i64 {
     let (a, m, _) = civil_desde_dias(dias);

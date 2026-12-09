@@ -14,6 +14,8 @@ mod deteccao;
 mod documentos;
 mod erro;
 mod executar;
+mod formato_parquet;
+mod formato_xlsx;
 mod inspecionar;
 mod mascara;
 mod nomes;
@@ -22,6 +24,7 @@ mod receita;
 mod redacao;
 mod relatorio;
 mod substituicao;
+mod tabela;
 mod tecnicas;
 mod tipos;
 

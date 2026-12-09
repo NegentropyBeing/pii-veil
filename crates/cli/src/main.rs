@@ -215,21 +215,33 @@ fn ler_segredo(variavel: &str, prompt: &str, confirmar: bool) -> Result<Zeroizin
 fn formatar_inspecao(inspecao: &Inspecao) -> String {
     let mut saida = String::new();
     for a in &inspecao.arquivos {
-        let delimitador = match a.delimitador {
-            '\t' => "tab".to_string(),
-            c => format!("'{c}'"),
+        let formato = match a.delimitador {
+            Some('\t') => format!("{}, delimitador tab", a.codificacao),
+            Some(c) => format!("{}, delimitador '{c}'", a.codificacao),
+            None => a.codificacao.to_string(),
         };
         saida.push_str(&format!(
-            "{} — {}, delimitador {}, {} registro(s)\n",
+            "{} — {}, {} registro(s)\n",
             a.caminho.display(),
-            a.codificacao,
-            delimitador,
+            formato,
             a.registros
         ));
+        if !a.perdas.is_empty() {
+            saida.push_str(
+                "  ⚠ Ao tratar esta planilha, ela será regravada como .xlsx e perderá:\n",
+            );
+            for p in &a.perdas {
+                saida.push_str(&format!("    - {p}\n"));
+            }
+        }
+        let rotulo = |c: &pii_veil_nucleo::InspecaoColuna| match &c.aba {
+            Some(aba) => format!("{aba} › {}", c.nome),
+            None => c.nome.clone(),
+        };
         let largura = a
             .colunas
             .iter()
-            .map(|c| c.nome.chars().count())
+            .map(|c| rotulo(c).chars().count())
             .max()
             .unwrap_or(0)
             .max("coluna".len());
@@ -259,7 +271,7 @@ fn formatar_inspecao(inspecao: &Inspecao) -> String {
             }
             saida.push_str(&format!(
                 "  {:<largura$}  {:<8}  {:>6}  {}{}\n",
-                c.nome,
+                rotulo(c),
                 c.tipo.nome(),
                 c.nulos,
                 suspeita,

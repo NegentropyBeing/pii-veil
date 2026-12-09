@@ -10,16 +10,24 @@ description = "Núcleo do pii-veil: inspeção, tratamento e reversão de PII em
 [dependencies]
 aes = "=0.9.4"
 argon2 = "=0.6.0"
+arrow-array = "=60.2.0"
+arrow-cast = "=60.2.0"
+arrow-schema = "=60.2.0"
+bytes = "=1.12.2"
+calamine = "=0.40.0"
 encoding_rs = "=0.8.44"
 fpe = "=0.7.0"
 hmac = "=0.13.0"
 num-bigint = "=0.5.1"
+parquet = { version = "=60.2.0", default-features = false, features = ["arrow", "snap", "zstd", "flate2", "flate2-rust_backend", "lz4", "brotli"] }
 rand = "=0.10.5"
+rust_xlsxwriter = "=0.105.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 sha2 = "=0.11.3"
 thiserror = "=2.0.21"
 toml = "=1.2.3"
 zeroize = "=1.9.2"
+zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 csv = "=1.4.0"
