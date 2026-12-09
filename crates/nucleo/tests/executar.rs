@@ -503,13 +503,10 @@ fn delimitador_no_cabecalho_continua_detectado() {
 
 // ---------------------------------------------------------------- progresso
 
-#[test]
-fn executar_informa_o_progresso_do_inicio_ao_fim() {
+/// Executa registrando cada fração de progresso informada.
+fn fracoes_de_progresso(receita: &Receita, arquivos: &[ArquivoEntrada]) -> Vec<f32> {
     use std::sync::{Arc, Mutex};
 
-    let dir = TempDir::new().unwrap();
-    let a = escrever(dir.path(), "a.csv", b"nome,x\nAna,1\nBia,2\n");
-    let b = escrever(dir.path(), "b.csv", b"nome\nCaio\n");
     let fracoes = Arc::new(Mutex::new(Vec::new()));
     let registro = fracoes.clone();
     let opcoes = Opcoes {
@@ -518,14 +515,49 @@ fn executar_informa_o_progresso_do_inicio_ao_fim() {
         })),
         ..Opcoes::default()
     };
-    executar(
+    executar(receita, arquivos, &opcoes).unwrap();
+    fracoes.lock().unwrap().clone()
+}
+
+#[test]
+fn progresso_anda_durante_o_tratamento_de_um_arquivo_grande() {
+    let dir = TempDir::new().unwrap();
+    let mut csv = String::from("a,b,c,d,e,f\n");
+    for i in 0..2000 {
+        csv.push_str(&format!("x{i},y{i},z{i},w{i},v{i},{i}\n"));
+    }
+    let p = escrever(dir.path(), "grande.csv", csv.as_bytes());
+
+    let fracoes = fracoes_de_progresso(
+        &receita(&redigir(&["a", "b", "c", "d", "e"])),
+        &[ArquivoEntrada::new(&p)],
+    );
+
+    assert_eq!(fracoes.first(), Some(&0.0));
+    assert_eq!(fracoes.last(), Some(&1.0));
+    assert!(
+        fracoes.windows(2).all(|p| p[0] <= p[1]),
+        "só avança: {fracoes:?}"
+    );
+    // Por etapa seriam 5 avisos (início, ler, transformar, gravar, fim): o tratamento
+    // das colunas também precisa fazer a barra andar.
+    let mut distintas = fracoes.clone();
+    distintas.dedup();
+    assert!(
+        distintas.len() > 5,
+        "anda durante o tratamento das colunas: {fracoes:?}"
+    );
+}
+
+#[test]
+fn executar_informa_o_progresso_do_inicio_ao_fim() {
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "a.csv", b"nome,x\nAna,1\nBia,2\n");
+    let b = escrever(dir.path(), "b.csv", b"nome\nCaio\n");
+    let fracoes = fracoes_de_progresso(
         &receita(&redigir(&["nome"])),
         &[ArquivoEntrada::new(&a), ArquivoEntrada::new(&b)],
-        &opcoes,
-    )
-    .unwrap();
-
-    let fracoes = fracoes.lock().unwrap();
+    );
     assert!(
         fracoes.len() >= 4,
         "uma etapa por arquivo, ao menos: {fracoes:?}"
