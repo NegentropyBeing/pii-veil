@@ -1,0 +1,26 @@
+# Receita de exemplo: redação (D8). Uso:
+#   pii-veil executar --receita exemplos/receita-redacao.toml exemplos/pacientes.csv
+versao = 1
+
+[[colunas]]
+nome = "nome"
+tecnica = "redacao"
+
+[[colunas]]
+nome = "cpf"
+tecnica = "redacao"
+tipo = "texto"          # força texto: alguns CPFs vêm só com dígitos
+
+[[colunas]]
+nome = "email"
+tecnica = "redacao"
+simbolo = "#"
+
+[[colunas]]
+nome = "nascimento"
+tecnica = "redacao"     # data: valor fixo 01/01/1900 (mesmo formato da coluna)
+
+[[colunas]]
+nome = "salario"
+tecnica = "redacao"
+substituir_por = "nulo"

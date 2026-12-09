@@ -1,0 +1,7 @@
+id_paciente;nome;cpf;nascimento;sexo;cidade;email;salario;matricula
+1001;Maria da Silva Souza;123.456.789-09;14/03/1985;F;Campinas;maria.souza@email.com;4520,50;4829173K
+1002;JOÃO PEREIRA;98765432100;02/11/1972;M;São Paulo;joao.p@email.com;7810,00;1938475B
+1003;ana;111.222.333-4;21/07/1999;F;Santos;;2390,75;5573910A
+1004;"José  Carlos de Oliveira";321.654.987-00;30/01/1960;M;Campinas;jcoliveira@email.com;;0028461C
+1005;Beatriz Lima;456.789.123-45;;F;Sorocaba;bia.lima@email.com;5100,00;7712093K
+1006;Luiz Fernando Costa;789.123.456-78;09/09/1991;M;Jundiaí;lf.costa@email;3675,20;3301857B

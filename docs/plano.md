@@ -45,7 +45,7 @@ As fases 0 e 1 podem andar em paralelo. A partir da fase 3 o núcleo já é util
 
 ## Fase 2 — Leitura e escrita
 
-- CSV/TSV via `polars`, lendo as colunas como texto quando necessário para preservar zeros à esquerda e vícios (D3).
+- CSV/TSV com leitor próprio que preserva os bytes originais (D38), com delimitador e codificação detectados automaticamente (D40) — já entregue na bala traçadora (#3).
 - Parquet via `polars`, preservando os tipos nativos.
 - XLSX: leitura com `calamine`, escrita com `rust_xlsxwriter`; todas as abas, formatos de número e data; fórmulas gravadas como valor; inventário do que se perde para o aviso (D12).
 - Detecção de colunas suspeitas de PII: pelo nome da coluna (nome, cpf, email, telefone, matrícula…) e por padrões numa amostra.
@@ -105,4 +105,3 @@ As fases 0 e 1 podem andar em paralelo. A partir da fase 3 o núcleo já é util
 ## Pontos a definir durante a execução
 
 - Fonte e licença das listas de nomes e sobrenomes (D14).
-- Formato da receita (TOML ou JSON) e do relatório (texto ou HTML).

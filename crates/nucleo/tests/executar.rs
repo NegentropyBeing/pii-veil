@@ -1,0 +1,386 @@
+//! Testes pela costura pública do núcleo: `executar` com arquivos reais (fictícios).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use pii_veil_nucleo::{ArquivoEntrada, Erro, Opcoes, Receita, Tipo, executar};
+use tempfile::TempDir;
+
+fn receita(toml: &str) -> Receita {
+    Receita::de_toml(&format!("versao = 1\n{toml}")).expect("receita válida")
+}
+
+fn escrever(dir: &Path, nome: &str, bytes: &[u8]) -> PathBuf {
+    let p = dir.join(nome);
+    fs::write(&p, bytes).unwrap();
+    p
+}
+
+/// Executa sobre um único arquivo e devolve os bytes da saída padrão.
+fn tratar(entrada: &[u8], toml: &str) -> Vec<u8> {
+    let dir = TempDir::new().unwrap();
+    let p = escrever(dir.path(), "dados.csv", entrada);
+    executar(
+        &receita(toml),
+        &[ArquivoEntrada::new(&p)],
+        &Opcoes::default(),
+    )
+    .unwrap();
+    fs::read(dir.path().join("dados_tratado.csv")).unwrap()
+}
+
+fn redigir(colunas: &[&str]) -> String {
+    colunas
+        .iter()
+        .map(|c| format!("[[colunas]]\nnome = \"{c}\"\ntecnica = \"redacao\"\n"))
+        .collect()
+}
+
+// ---------------------------------------------------------------- ida e volta
+
+#[test]
+fn receita_vazia_devolve_o_arquivo_identico() {
+    let casos: &[&[u8]] = &[
+        b"a,b\n1,2\n",
+        b"a,b\r\n1,2\r\n",
+        b"a,b\n1,2",
+        b"\xEF\xBB\xBFnome;cidade\r\nAna;Santos\r\n",
+        b"a,b\n\"linha 1\nlinha 2\",\"diz \"\"oi\"\"\"\n",
+        b"a,b,c\n1\n1,2,3,4\n\n,,\n",
+        b"nome;cidade\r\nJos\xe9;S\xe3o Paulo\r\n",
+        b"a,b\r1,2\r",
+        b"a,b\n\"ab\"c,d\n",
+        b"a,b\n\"nunca fecha,1\n2,3\n",
+        b"",
+        b"so,cabecalho\n",
+        b"a\tb\n1\t2\n",
+        b"a|b\n 1 | 2 \n",
+    ];
+    for (i, entrada) in casos.iter().enumerate() {
+        assert_eq!(tratar(entrada, ""), *entrada, "caso {i}");
+    }
+}
+
+// ---------------------------------------------------------------- redação
+
+#[test]
+fn redacao_de_texto_preserva_pontuacao_aspas_e_colunas_nao_tratadas() {
+    let entrada = "id;nome;cpf;obs\r\n\
+                   1;\"Maria da Silva\";123.456.789-09;\"x;y\"\r\n\
+                   2;;98765432100;ok\r\n\
+                   3;JOÃO  PÉ;111.222.333-4\r\n";
+    let esperado = "id;nome;cpf;obs\r\n\
+                    1;\"***** ** *****\";***.***.***-**;\"x;y\"\r\n\
+                    2;;***********;ok\r\n\
+                    3;****  **;***.***.***-*\r\n";
+    let saida = tratar(entrada.as_bytes(), &redigir(&["nome", "cpf"]));
+    assert_eq!(String::from_utf8(saida).unwrap(), esperado);
+}
+
+#[test]
+fn simbolo_customizado() {
+    let saida = tratar(
+        b"nome\nAna Lu\n",
+        "[[colunas]]\nnome = \"nome\"\ntecnica = \"redacao\"\nsimbolo = \"#\"\n",
+    );
+    assert_eq!(saida, b"nome\n### ##\n");
+}
+
+#[test]
+fn redacao_de_numeros_e_datas_usa_valor_fixo_ou_nulo() {
+    let entrada = "id,salario,nasc,data_iso\n\
+                   10,4520.50,14/03/1985,1985-03-14\n\
+                   11,,02/11/1972,\n\
+                   12,7810,21/07/1999,1999-07-21\n";
+    let toml = "\
+[[colunas]]
+nome = \"id\"
+tecnica = \"redacao\"
+
+[[colunas]]
+nome = \"salario\"
+tecnica = \"redacao\"
+substituir_por = \"nulo\"
+
+[[colunas]]
+nome = \"nasc\"
+tecnica = \"redacao\"
+
+[[colunas]]
+nome = \"data_iso\"
+tecnica = \"redacao\"
+valor_fixo = \"2000-01-01\"
+";
+    let esperado = "id,salario,nasc,data_iso\n\
+                    0,,01/01/1900,2000-01-01\n\
+                    0,,01/01/1900,\n\
+                    0,,01/01/1900,2000-01-01\n";
+    assert_eq!(
+        String::from_utf8(tratar(entrada.as_bytes(), toml)).unwrap(),
+        esperado
+    );
+}
+
+#[test]
+fn tipo_inferido_e_tipo_forcado() {
+    let entrada = b"doc\n98765432100\n12345678901\n";
+    // Só dígitos, sem zero à esquerda: inferido como inteiro -> valor fixo.
+    assert_eq!(tratar(entrada, &redigir(&["doc"])), b"doc\n0\n0\n");
+    // Forçado como texto -> cada dígito vira símbolo.
+    let forcado = "[[colunas]]\nnome = \"doc\"\ntecnica = \"redacao\"\ntipo = \"texto\"\n";
+    assert_eq!(tratar(entrada, forcado), b"doc\n***********\n***********\n");
+    // Zero à esquerda é identificador, não número: inferido como texto.
+    assert_eq!(tratar(b"doc\n0123\n", &redigir(&["doc"])), b"doc\n****\n");
+}
+
+#[test]
+fn arquivo_windows_1252_continua_windows_1252() {
+    let saida = tratar(
+        b"nome;cidade\r\nJos\xe9;S\xe3o Paulo\r\n",
+        &redigir(&["nome"]),
+    );
+    assert_eq!(saida, b"nome;cidade\r\n****;S\xe3o Paulo\r\n");
+}
+
+// ---------------------------------------------------------------- saídas
+
+#[test]
+fn saida_padrao_nome_customizado_e_pasta_de_destino() {
+    let dir = TempDir::new().unwrap();
+    let destino = dir.path().join("tratados");
+    fs::create_dir(&destino).unwrap();
+    let a = escrever(dir.path(), "pacientes.csv", b"nome\nAna\n");
+    let b = escrever(dir.path(), "exames.csv", b"nome\nBia\n");
+
+    let rel = executar(
+        &receita(&redigir(&["nome"])),
+        &[
+            ArquivoEntrada::new(&a).com_saida("anonimo.csv"),
+            ArquivoEntrada::new(&b),
+        ],
+        &Opcoes {
+            pasta_saida: Some(destino.clone()),
+            ..Opcoes::default()
+        },
+    )
+    .unwrap();
+
+    assert_eq!(
+        fs::read(destino.join("anonimo.csv")).unwrap(),
+        b"nome\n***\n"
+    );
+    assert_eq!(
+        fs::read(destino.join("exames_tratado.csv")).unwrap(),
+        b"nome\n***\n"
+    );
+    assert_eq!(rel.caminho, destino.join("anonimo.relatorio.md"));
+    assert!(rel.caminho.exists());
+    // Originais intactos.
+    assert_eq!(fs::read(&a).unwrap(), b"nome\nAna\n");
+}
+
+#[test]
+fn o_original_nunca_e_sobrescrito_e_nada_e_gravado_em_caso_de_erro() {
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "dados.csv", b"nome\nAna\n");
+    let r = receita(&redigir(&["nome"]));
+
+    let erro = executar(
+        &r,
+        &[ArquivoEntrada::new(&a).com_saida("dados.csv")],
+        &Opcoes::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(erro, Erro::SaidaIgualEntrada(_)), "{erro}");
+    assert_eq!(fs::read(&a).unwrap(), b"nome\nAna\n");
+    assert!(!dir.path().join("dados.relatorio.md").exists());
+
+    // Saída existente: recusada sem a opção de sobrescrever.
+    escrever(dir.path(), "dados_tratado.csv", b"antigo");
+    let erro = executar(&r, &[ArquivoEntrada::new(&a)], &Opcoes::default()).unwrap_err();
+    assert!(matches!(erro, Erro::SaidaExiste(_)), "{erro}");
+    assert_eq!(
+        fs::read(dir.path().join("dados_tratado.csv")).unwrap(),
+        b"antigo"
+    );
+
+    let opcoes = Opcoes {
+        sobrescrever: true,
+        ..Opcoes::default()
+    };
+    executar(&r, &[ArquivoEntrada::new(&a)], &opcoes).unwrap();
+    assert_eq!(
+        fs::read(dir.path().join("dados_tratado.csv")).unwrap(),
+        b"nome\n***\n"
+    );
+}
+
+#[test]
+fn duas_entradas_com_a_mesma_saida_sao_recusadas() {
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "a.csv", b"x\n1\n");
+    let b = escrever(dir.path(), "b.csv", b"x\n1\n");
+    let erro = executar(
+        &Receita::vazia(),
+        &[
+            ArquivoEntrada::new(&a).com_saida("s.csv"),
+            ArquivoEntrada::new(&b).com_saida("s.csv"),
+        ],
+        &Opcoes::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(erro, Erro::SaidaRepetida(_)), "{erro}");
+}
+
+// ---------------------------------------------------------------- relatório
+
+#[test]
+fn relatorio_conta_por_coluna_e_lista_colunas_ausentes() {
+    let dir = TempDir::new().unwrap();
+    let a = escrever(dir.path(), "a.csv", b"nome,idade\nAna,30\n,41\nBia,\n");
+    let b = escrever(dir.path(), "b.csv", b"idade\n50\n");
+    let rel = executar(
+        &receita(&redigir(&["nome", "idade"])),
+        &[ArquivoEntrada::new(&a), ArquivoEntrada::new(&b)],
+        &Opcoes::default(),
+    )
+    .unwrap();
+
+    let ra = &rel.arquivos[0];
+    assert_eq!(ra.registros, 3);
+    assert_eq!(
+        (
+            ra.colunas[0].nome.as_str(),
+            ra.colunas[0].tratados,
+            ra.colunas[0].nulos
+        ),
+        ("nome", 2, 1)
+    );
+    assert_eq!(
+        (
+            ra.colunas[1].tipo,
+            ra.colunas[1].tratados,
+            ra.colunas[1].nulos
+        ),
+        (Tipo::Inteiro, 2, 1)
+    );
+    assert_eq!(rel.arquivos[1].ausentes, vec!["nome".to_string()]);
+
+    let md = fs::read_to_string(&rel.caminho).unwrap();
+    assert!(md.contains("| nome | texto | redação | 2 | 1 |"), "{md}");
+    assert!(md.contains("ausentes neste arquivo: `nome`"), "{md}");
+}
+
+// ---------------------------------------------------------------- sem vazamento (D32)
+
+const SEGREDOS: [&str; 4] = [
+    "Zuleica",
+    "Ximenes",
+    "123.456.789-09",
+    "segredo@exemplo.com",
+];
+
+fn arquivo_com_segredos(dir: &Path) -> PathBuf {
+    escrever(
+        dir,
+        "segredos.csv",
+        "nome,sobrenome,cpf,email,idade,nasc\n\
+         Zuleica,Ximenes,123.456.789-09,segredo@exemplo.com,30,1985-03-14\n"
+            .as_bytes(),
+    )
+}
+
+fn sem_segredos(texto: &str) {
+    for s in SEGREDOS {
+        assert!(!texto.contains(s), "vazou \"{s}\" em: {texto}");
+    }
+}
+
+#[test]
+fn relatorio_e_mensagens_de_erro_nao_contem_valores_dos_dados() {
+    let dir = TempDir::new().unwrap();
+    let p = arquivo_com_segredos(dir.path());
+
+    let rel = executar(
+        &receita(&redigir(&[
+            "nome",
+            "sobrenome",
+            "cpf",
+            "email",
+            "idade",
+            "nasc",
+        ])),
+        &[ArquivoEntrada::new(&p)],
+        &Opcoes::default(),
+    )
+    .unwrap();
+    sem_segredos(&fs::read_to_string(&rel.caminho).unwrap());
+    sem_segredos(&format!("{rel:?}"));
+    sem_segredos(
+        &String::from_utf8(fs::read(dir.path().join("segredos_tratado.csv")).unwrap()).unwrap(),
+    );
+
+    let receitas_ruins = [
+        "[[colunas]]\nnome = \"inexistente\"\ntecnica = \"redacao\"\n",
+        "[[colunas]]\nnome = \"idade\"\ntecnica = \"redacao\"\nvalor_fixo = \"abc\"\n",
+        "[[colunas]]\nnome = \"idade\"\ntecnica = \"redacao\"\nsimbolo = \"#\"\n",
+        "[[colunas]]\nnome = \"nome\"\ntecnica = \"redacao\"\nsimbolo = \",\"\n",
+        "[[colunas]]\nnome = \"nome\"\ntecnica = \"redacao\"\nvalor_fixo = \"0\"\n",
+        "[[colunas]]\nnome = \"nasc\"\ntecnica = \"redacao\"\nsubstituir_por = \"nulo\"\nvalor_fixo = \"2000-01-01\"\n",
+    ];
+    for r in receitas_ruins {
+        let erro = executar(
+            &receita(r),
+            &[ArquivoEntrada::new(&p)],
+            &Opcoes {
+                sobrescrever: true,
+                ..Opcoes::default()
+            },
+        )
+        .unwrap_err();
+        sem_segredos(&erro.to_string());
+        sem_segredos(&format!("{erro:?}"));
+    }
+
+    // Símbolo não representável em Windows-1252.
+    let p1252 = escrever(dir.path(), "latin.csv", b"nome\nZuleica Jos\xe9\n");
+    let erro = executar(
+        &receita("[[colunas]]\nnome = \"nome\"\ntecnica = \"redacao\"\nsimbolo = \"\u{2605}\"\n"),
+        &[ArquivoEntrada::new(&p1252)],
+        &Opcoes::default(),
+    )
+    .unwrap_err();
+    assert!(matches!(erro, Erro::NaoRepresentavel { .. }), "{erro}");
+    sem_segredos(&format!("{erro} {erro:?}"));
+    assert!(!dir.path().join("latin_tratado.csv").exists());
+}
+
+// ---------------------------------------------------------------- receita
+
+#[test]
+fn receita_rejeita_erros_de_configuracao() {
+    assert!(matches!(
+        Receita::de_toml("versao = 2"),
+        Err(Erro::VersaoReceita(2))
+    ));
+    assert!(matches!(
+        Receita::de_toml("versao = 1\nchave = \"x\""),
+        Err(Erro::Receita(_))
+    ));
+    assert!(matches!(
+        Receita::de_toml("versao = 1\n[[colunas]]\nnome = \"a\"\ntecnica = \"magia\""),
+        Err(Erro::Receita(_))
+    ));
+    assert!(matches!(
+        Receita::de_toml(&format!("versao = 1\n{}", redigir(&["a", "a"]))),
+        Err(Erro::ColunaRepetidaNaReceita(_))
+    ));
+}
+
+#[test]
+fn receita_ida_e_volta_em_toml() {
+    let r = receita(
+        "[[colunas]]\nnome = \"salario\"\ntecnica = \"redacao\"\nsubstituir_por = \"nulo\"\ntipo = \"decimal\"\n",
+    );
+    assert_eq!(Receita::de_toml(&r.para_toml()).unwrap(), r);
+}
