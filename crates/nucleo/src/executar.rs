@@ -101,7 +101,7 @@ pub fn executar(
     Ok(relatorio)
 }
 
-fn cabecalho(doc: &Documento) -> Vec<String> {
+pub(crate) fn cabecalho(doc: &Documento) -> Vec<String> {
     doc.registros
         .first()
         .map(|r| r.iter().map(|c| doc.valor(c).unwrap_or_default()).collect())

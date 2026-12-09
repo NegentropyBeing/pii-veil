@@ -55,3 +55,28 @@ fn erro_e_reportado_sem_valores_e_com_codigo_de_falha() {
     assert!(stderr.contains("inexistente"), "{stderr}");
     assert!(!stderr.contains("Zuleica"), "{stderr}");
 }
+
+#[test]
+fn inspecionar_mostra_suspeitas_sem_valores() {
+    let dir = TempDir::new().unwrap();
+    fs::write(
+        dir.path().join("dados.csv"),
+        "nome;cpf;status\nZuleica Lima;123.456.789-09;ok\n",
+    )
+    .unwrap();
+
+    let saida = Command::cargo_bin("pii-veil")
+        .unwrap()
+        .current_dir(dir.path())
+        .args(["inspecionar", "dados.csv"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let stdout = String::from_utf8(saida.stdout).unwrap();
+    assert!(stdout.contains("CPF (nome + conteúdo)"), "{stdout}");
+    assert!(stdout.contains("2 coluna(s) suspeita(s)"), "{stdout}");
+    for segredo in ["Zuleica", "123.456.789-09"] {
+        assert!(!stdout.contains(segredo), "{stdout}");
+    }
+}
