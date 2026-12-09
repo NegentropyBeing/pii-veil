@@ -13,3 +13,7 @@ path = "src/main.rs"
 # Versão exata: gpui-kit é pré-1.0 e fixa a própria versão do GPUI (D28/plano).
 [dependencies]
 gpui-kit = "=0.13.0"
+pii-veil-nucleo = { path = "../nucleo" }
+serde = { version = "=1.0.230", features = ["derive"] }
+sys-locale = "=0.3.2"
+toml = "=1.2.3"
