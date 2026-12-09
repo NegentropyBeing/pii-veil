@@ -22,15 +22,18 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use pii_veil_nucleo::{
-    ArquivoEntrada, Erro, Idioma, InspecaoArquivo, Opcoes, Progresso, Receita, Relatorio, Suspeita,
-    Tipo, VERSAO_RECEITA,
+    ArquivoEntrada, Erro, Idioma, InspecaoArquivo, Opcoes, Progresso, Receita, Relatorio, Segredo,
+    Suspeita, Tipo, VERSAO_RECEITA,
 };
 
 use crate::erros;
 use crate::paleta::{self, paleta};
 use crate::preferencias::{Preferencias, Tema};
 use crate::tecnicas::{self, Painel};
+use crate::telas::chave::EstadoChave;
+use crate::telas::executar::EscolhaChave;
 use crate::telas::previa::TabelaPrevia;
+use crate::telas::reverter::Reversao;
 use crate::textos::{Lingua, idioma, t, tf};
 use crate::ui::{self, Opcao};
 
@@ -85,6 +88,10 @@ pub struct Coluna {
     pub amostra: Vec<Option<String>>,
     /// Máscara sugerida por Inspecionar na primeira ocorrência (D45).
     pub mascara_sugerida: Option<String>,
+    /// Cifragem reversível bloqueada em algum arquivo (D19).
+    pub bloqueada: bool,
+    /// Valores curtos somados em todos os arquivos (D35).
+    pub curtos: usize,
     pub painel: Painel,
 }
 
@@ -97,6 +104,8 @@ impl Coluna {
             categoria: self.suspeita.map(|s| s.categoria),
             mascara_sugerida: self.mascara_sugerida.as_deref(),
             ligadas: &[],
+            bloqueada: self.bloqueada,
+            curtos: self.curtos,
         }
     }
 }
@@ -105,6 +114,32 @@ pub struct Execucao {
     /// Fração concluída (bits de um `f32`), escrita pela thread da execução.
     pub progresso: Arc<AtomicU32>,
     _tique: Task<()>,
+}
+
+impl Execucao {
+    /// Começa a acompanhar uma execução: o núcleo escreve no [`Progresso`] devolvido e a
+    /// tela é redesenhada enquanto ela anda.
+    pub fn iniciar(cx: &mut Context<Janela>) -> (Execucao, Progresso) {
+        let progresso = Arc::new(AtomicU32::new(0));
+        let escrita = progresso.clone();
+        let tique = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        (
+            Execucao {
+                progresso,
+                _tique: tique,
+            },
+            Progresso::new(move |f| escrita.store(f.to_bits(), Ordering::Relaxed)),
+        )
+    }
 }
 
 pub struct Janela {
@@ -122,6 +157,11 @@ pub struct Janela {
     pub relatorio: Option<Relatorio>,
     pub erro: Option<SharedString>,
     pub preferencias: Preferencias,
+    /// Chave gerada ou senha da cifragem reversível (D17).
+    pub escolha_chave: EscolhaChave,
+    /// A chave gerada, exibida uma única vez.
+    pub chave: EstadoChave,
+    pub reversao: Reversao,
     rolagem: ScrollHandle,
     _assinaturas: Vec<Subscription>,
 }
@@ -147,6 +187,13 @@ impl Janela {
                 paleta::aplicar(escuro, window, cx);
             }
         }));
+        // Ao sair, a chave não fica na área de transferência (D32).
+        assinaturas.push(cx.on_app_quit(|j: &mut Janela, cx| {
+            j.apagar_copia(cx);
+            async {}
+        }));
+        let escolha_chave = EscolhaChave::nova(window, cx);
+        let reversao = Reversao::nova(window, cx);
         let mut janela = Janela {
             modo: Modo::Tratar,
             passo: 0,
@@ -160,6 +207,9 @@ impl Janela {
             relatorio: None,
             erro: None,
             preferencias,
+            escolha_chave,
+            chave: EstadoChave::default(),
+            reversao,
             rolagem: ScrollHandle::new(),
             _assinaturas: assinaturas,
         };
@@ -301,6 +351,8 @@ impl Janela {
                 categoria: c.suspeita.map(|s| s.categoria),
                 mascara_sugerida: c.mascara_sugerida.as_deref(),
                 ligadas: &[],
+                bloqueada: c.cifra_reversivel_bloqueada,
+                curtos: c.valores_curtos,
             };
             let painel = Painel::novo(tecnicas::padrao(&ctx), &ctx, window, cx);
             self.colunas.insert(
@@ -312,6 +364,8 @@ impl Janela {
                     suspeita: c.suspeita,
                     amostra,
                     mascara_sugerida: c.mascara_sugerida.clone(),
+                    bloqueada: false,
+                    curtos: 0,
                     painel,
                 },
             );
@@ -333,6 +387,7 @@ impl Janela {
             tabela,
             saida,
         });
+        self.somar_dominios();
         self.atualizar_placeholders(window, cx);
         self.config_mudou(cx);
     }
@@ -344,11 +399,29 @@ impl Janela {
         self.arquivos.remove(indice);
         let nomes: std::collections::HashSet<String> = self.nomes_em_ordem().into_iter().collect();
         self.colunas.retain(|n, _| nomes.contains(n));
+        self.somar_dominios();
         if !self.arquivos.iter().any(ArquivoAberto::e_planilha) {
             self.xlsx_ciente = false;
         }
         self.ativo = self.ativo.min(self.arquivos.len().saturating_sub(1));
         self.config_mudou(cx);
+    }
+
+    /// Bloqueio (D19) e valores curtos (D35) de cada coluna, somando todos os arquivos
+    /// em que ela aparece: a configuração vale para todos (D50).
+    fn somar_dominios(&mut self) {
+        for c in self.colunas.values_mut() {
+            c.bloqueada = false;
+            c.curtos = 0;
+        }
+        for a in &self.arquivos {
+            for i in &a.inspecao.colunas {
+                if let Some(c) = self.colunas.get_mut(&i.nome) {
+                    c.bloqueada |= i.cifra_reversivel_bloqueada;
+                    c.curtos += i.valores_curtos;
+                }
+            }
+        }
     }
 
     fn marcadas(&self) -> std::collections::HashSet<String> {
@@ -559,12 +632,24 @@ impl Janela {
         }
     }
 
-    pub fn executar(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    pub fn executar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.execucao.is_some() {
             return;
         }
         self.erro = None;
         let receita = self.receita(cx);
+        let segredo = if self.usa_cifra_reversivel() {
+            match self.escolha_chave.segredo(cx) {
+                Ok(s) => s,
+                Err(chave) => {
+                    self.erro = Some(t(cx, chave));
+                    cx.notify();
+                    return;
+                }
+            }
+        } else {
+            Segredo::GerarChave
+        };
         let entradas: Vec<ArquivoEntrada> = self
             .arquivos
             .iter()
@@ -578,47 +663,43 @@ impl Janela {
                 ArquivoEntrada::new(&a.inspecao.caminho).com_saida(nome)
             })
             .collect();
-        let progresso = Arc::new(AtomicU32::new(0));
-        let escrita = progresso.clone();
+        let (execucao, progresso) = Execucao::iniciar(cx);
+        // O segredo vai para a thread da execução e é solto (e apagado) lá.
         let opcoes = Opcoes {
             pasta_saida: self.pasta_destino(cx),
-            progresso: Some(Progresso::new(move |f| {
-                escrita.store(f.to_bits(), Ordering::Relaxed)
-            })),
+            progresso: Some(progresso),
             idioma: idioma(cx),
+            segredo,
             ..Opcoes::default()
         };
         let tarefa =
             cx.background_spawn(
                 async move { pii_veil_nucleo::executar(&receita, &entradas, &opcoes) },
             );
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let resultado = tarefa.await;
-            let _ = this.update(cx, |j, cx| j.fim_execucao(resultado, cx));
+            let _ = this.update_in(cx, |j, window, cx| j.fim_execucao(resultado, window, cx));
         })
         .detach();
-        // Redesenha a barra de progresso enquanto a execução anda.
-        let tique = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(100))
-                    .await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
-                }
-            }
-        });
-        self.execucao = Some(Execucao {
-            progresso,
-            _tique: tique,
-        });
+        self.execucao = Some(execucao);
         cx.notify();
     }
 
-    fn fim_execucao(&mut self, resultado: Result<Relatorio, Erro>, cx: &mut Context<Self>) {
+    fn fim_execucao(
+        &mut self,
+        resultado: Result<Relatorio, Erro>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.execucao = None;
         match resultado {
-            Ok(relatorio) => {
+            Ok(mut relatorio) => {
+                // A chave gerada sai do relatório: é exibida uma vez e solta (D17).
+                if let Some(chave) = relatorio.chave_gerada.take() {
+                    self.mostrar_chave(chave);
+                }
+                // A senha foi usada: sai dos campos.
+                self.escolha_chave.apagar(window, cx);
                 self.relatorio = Some(relatorio);
                 self.passo = 4;
                 self.rolar_ao_topo();
@@ -656,6 +737,8 @@ impl Janela {
         self.preferencias.salvar();
         definir_idioma(novo, cx);
         self.atualizar_placeholders(window, cx);
+        self.escolha_chave.atualizar_textos(window, cx);
+        self.reversao.atualizar_textos(window, cx);
         // Receita e relatório saem no idioma escolhido (D30): um relatório já exibido
         // foi gravado no idioma anterior.
         self.config_mudou(cx);
@@ -693,13 +776,15 @@ impl Render for Janela {
                     0 => self.render_abrir(window, cx).into_any_element(),
                     1 => self.render_previa(window, cx).into_any_element(),
                     2 => self.render_configurar(cx).into_any_element(),
-                    3 => self.render_executar(cx).into_any_element(),
+                    3 => self.render_executar(window, cx).into_any_element(),
                     _ => self.render_relatorio(cx).into_any_element(),
                 })
                 .child(self.render_navegacao(cx))
                 .into_any_element(),
         };
+        let chave = self.render_chave(cx);
         v_flex()
+            .relative()
             .size_full()
             .bg(p.fundo)
             .text_color(p.texto)
@@ -724,6 +809,7 @@ impl Render for Janela {
                         ),
                     ),
             )
+            .children(chave)
     }
 }
 

@@ -18,6 +18,8 @@ pub struct Consistencia {
     /// Grupo de ligação explícito. `None` = ligada automaticamente às colunas
     /// equivalentes (D37); o nome da própria coluna = ligação desligada.
     pub grupo: Option<String>,
+    /// Cifragem reversível: sempre consistente (D13), sem interruptor — só a ligação.
+    pub sempre: bool,
 }
 
 impl Consistencia {
@@ -26,11 +28,24 @@ impl Consistencia {
         Consistencia {
             consistente: cfg.and_then(|c| c.consistente).unwrap_or(true),
             grupo: cfg.and_then(|c| c.grupo.clone()),
+            sempre: false,
+        }
+    }
+
+    /// Sempre ligada, como a cifragem reversível exige para reverter.
+    pub fn sempre_ligada(cfg: Option<&ConfigColuna>) -> Self {
+        Consistencia {
+            consistente: true,
+            grupo: cfg.and_then(|c| c.grupo.clone()),
+            sempre: true,
         }
     }
 
     pub fn aplicar(&self, c: &mut ConfigColuna) {
-        c.consistente = Some(self.consistente);
+        // Na cifragem reversível o núcleo não aceita o parâmetro `consistente`.
+        if !self.sempre {
+            c.consistente = Some(self.consistente);
+        }
         // O núcleo só aceita grupo com consistência ligada.
         c.grupo = self.grupo.clone().filter(|_| self.consistente);
     }
@@ -53,24 +68,28 @@ impl Consistencia {
         let ligada = self.grupo.is_none();
         // A opção de ligação só aparece quando há o que ligar ou um grupo já definido.
         let mostrar_ligacao = self.consistente && (!coluna.ligadas.is_empty() || !ligada);
+        let interruptor = if self.sempre {
+            ui::nota(p, t(cx, "cifra_sempre_consistente")).into_any_element()
+        } else {
+            h_flex()
+                .gap(px(6.))
+                .child(
+                    Switch::new(SharedString::from(format!("consistente-{nome}")))
+                        .checked(self.consistente)
+                        .label(t(cx, "consistente"))
+                        .on_click(alterar(nome.to_string(), |c, v, _| c.consistente = v)),
+                )
+                .child(ui::dica(
+                    SharedString::from(format!("dica-consistente-{nome}")),
+                    t(cx, "dica_consistente"),
+                    cx,
+                ))
+                .into_any_element()
+        };
         v_flex()
             .mt(px(10.))
             .gap(px(6.))
-            .child(
-                h_flex()
-                    .gap(px(6.))
-                    .child(
-                        Switch::new(SharedString::from(format!("consistente-{nome}")))
-                            .checked(self.consistente)
-                            .label(t(cx, "consistente"))
-                            .on_click(alterar(nome.to_string(), |c, v, _| c.consistente = v)),
-                    )
-                    .child(ui::dica(
-                        SharedString::from(format!("dica-consistente-{nome}")),
-                        t(cx, "dica_consistente"),
-                        cx,
-                    )),
-            )
+            .child(interruptor)
             .when(mostrar_ligacao, |d| {
                 d.child(
                     h_flex()

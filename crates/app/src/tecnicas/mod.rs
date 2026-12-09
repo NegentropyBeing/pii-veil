@@ -1,11 +1,11 @@
 //! Painéis de parâmetros por técnica, na etapa Configurar.
 //!
 //! Cada técnica editável tem seu módulo com o estado dos campos, a montagem da
-//! [`ConfigColuna`] e o desenho dos parâmetros. Para acrescentar uma técnica (#12, #13):
-//! crie o módulo, uma variante em [`Painel`], inclua-a em [`oferecidas`] e trate-a nos
-//! `match` abaixo. O resto da etapa (bloco expansível, escolha da técnica, "antes →
-//! depois", receita) não muda.
+//! [`ConfigColuna`] e o desenho dos parâmetros; todas as técnicas do núcleo têm painel.
+//! O resto da etapa (bloco expansível, escolha da técnica, "antes → depois", receita)
+//! é comum a todas.
 
+pub mod cifra;
 mod consistencia;
 mod embaralhamento;
 mod redacao;
@@ -23,7 +23,6 @@ use pii_veil_nucleo::{Categoria, ConfigColuna, NomeTecnica, Substituto, Tipo};
 pub use consistencia::Consistencia;
 
 use crate::janela::Janela;
-use crate::paleta::paleta;
 use crate::textos::t;
 use crate::ui;
 
@@ -34,9 +33,8 @@ pub enum Painel {
     Ruido(ruido::Ruido),
     Temperar(temperar::Temperar),
     Substituicao(substituicao::Substituicao),
-    /// Técnica vinda de uma receita que esta versão ainda não sabe editar: os parâmetros
-    /// são usados exatamente como vieram.
-    DaReceita(ConfigColuna),
+    CifraReversivel(cifra::CifraReversivel),
+    CifraIrreversivel(cifra::CifraIrreversivel),
 }
 
 /// Se a técnica se aplica ao tipo da coluna — as mesmas regras do núcleo, para que a
@@ -60,6 +58,8 @@ pub fn oferecidas(tipo: Tipo) -> Vec<NomeTecnica> {
         NomeTecnica::Ruido,
         NomeTecnica::Temperar,
         NomeTecnica::Substituicao,
+        NomeTecnica::CifraReversivel,
+        NomeTecnica::CifraIrreversivel,
     ]
     .into_iter()
     .filter(|&tecnica| compativel(tecnica, tipo))
@@ -137,7 +137,9 @@ pub fn config_basica(nome: &str, tecnica: NomeTecnica) -> ConfigColuna {
 
 /// A ligação de consistência de uma coluna (D37): colunas com a mesma chave recebem o
 /// mesmo substituto para o mesmo valor. `None` = coluna sem ligação. Espelha o núcleo:
-/// na substituição, sem `grupo` ficam ligadas as de mesmo substituto (e mesma máscara).
+/// na substituição, sem `grupo` ficam ligadas as de mesmo substituto (e mesma máscara);
+/// nas cifragens, sem `grupo` ficam ligadas todas as da mesma cifragem (sub-chave por
+/// grupo, D46) — a reversível é sempre consistente.
 pub fn ligacao(cfg: &ConfigColuna) -> Option<String> {
     match cfg.tecnica {
         NomeTecnica::Substituicao if cfg.consistente.unwrap_or(true) => {
@@ -153,6 +155,14 @@ pub fn ligacao(cfg: &ConfigColuna) -> Option<String> {
                 grupo.map_or("", String::as_str)
             ))
         }
+        NomeTecnica::CifraReversivel => Some(format!(
+            "cifra_reversivel/{}",
+            cfg.grupo.as_deref().unwrap_or("")
+        )),
+        NomeTecnica::CifraIrreversivel if cfg.consistente.unwrap_or(true) => Some(format!(
+            "cifra_irreversivel/{}",
+            cfg.grupo.as_deref().unwrap_or("")
+        )),
         _ => None,
     }
 }
@@ -234,6 +244,10 @@ pub struct Coluna<'a> {
     /// Outras colunas ligadas a esta (D37), como "arquivo › coluna". Preenchido só no
     /// desenho da etapa Configurar.
     pub ligadas: &'a [String],
+    /// Cifragem reversível bloqueada em algum arquivo (D19).
+    pub bloqueada: bool,
+    /// Valores curtos somados em todos os arquivos (D35).
+    pub curtos: usize,
 }
 
 impl Painel {
@@ -274,13 +288,12 @@ impl Painel {
             NomeTecnica::Substituicao => {
                 Painel::Substituicao(substituicao::Substituicao::nova(cfg, coluna, window, cx))
             }
-            outra => Painel::DaReceita(match cfg {
-                Some(cfg) => ConfigColuna {
-                    nome: coluna.nome.to_string(),
-                    ..cfg.clone()
-                },
-                None => config_basica(coluna.nome, outra),
-            }),
+            NomeTecnica::CifraReversivel => {
+                Painel::CifraReversivel(cifra::CifraReversivel::nova(cfg))
+            }
+            NomeTecnica::CifraIrreversivel => {
+                Painel::CifraIrreversivel(cifra::CifraIrreversivel::nova(cfg))
+            }
         }
     }
 
@@ -291,7 +304,8 @@ impl Painel {
             Painel::Ruido(_) => NomeTecnica::Ruido,
             Painel::Temperar(_) => NomeTecnica::Temperar,
             Painel::Substituicao(_) => NomeTecnica::Substituicao,
-            Painel::DaReceita(cfg) => cfg.tecnica,
+            Painel::CifraReversivel(_) => NomeTecnica::CifraReversivel,
+            Painel::CifraIrreversivel(_) => NomeTecnica::CifraIrreversivel,
         }
     }
 
@@ -299,6 +313,8 @@ impl Painel {
     pub fn consistencia_mut(&mut self) -> Option<&mut Consistencia> {
         match self {
             Painel::Substituicao(s) => Some(&mut s.consistencia),
+            Painel::CifraReversivel(c) => Some(&mut c.consistencia),
+            Painel::CifraIrreversivel(c) => Some(&mut c.consistencia),
             _ => None,
         }
     }
@@ -311,7 +327,8 @@ impl Painel {
             Painel::Ruido(r) => r.config(coluna, cx),
             Painel::Temperar(r) => r.config(coluna, cx),
             Painel::Substituicao(s) => s.config(coluna, cx),
-            Painel::DaReceita(cfg) => cfg.clone(),
+            Painel::CifraReversivel(c) => c.config(coluna),
+            Painel::CifraIrreversivel(c) => c.config(coluna),
         }
     }
 
@@ -323,9 +340,8 @@ impl Painel {
             Painel::Ruido(r) => r.render(coluna, cx).into_any_element(),
             Painel::Temperar(r) => r.render(coluna, cx).into_any_element(),
             Painel::Substituicao(s) => s.render(coluna, cx).into_any_element(),
-            Painel::DaReceita(_) => {
-                ui::nota(paleta(cx), t(cx, "receita_sem_painel")).into_any_element()
-            }
+            Painel::CifraReversivel(c) => c.render(coluna, cx).into_any_element(),
+            Painel::CifraIrreversivel(c) => c.render(coluna, cx).into_any_element(),
         }
     }
 }
@@ -347,11 +363,25 @@ mod testes {
         use NomeTecnica::*;
         assert_eq!(
             oferecidas(Tipo::Texto),
-            [Redacao, Embaralhamento, Substituicao]
+            [
+                Redacao,
+                Embaralhamento,
+                Substituicao,
+                CifraReversivel,
+                CifraIrreversivel
+            ]
         );
         assert_eq!(
             oferecidas(Tipo::Inteiro),
-            [Redacao, Embaralhamento, Ruido, Temperar, Substituicao]
+            [
+                Redacao,
+                Embaralhamento,
+                Ruido,
+                Temperar,
+                Substituicao,
+                CifraReversivel,
+                CifraIrreversivel
+            ]
         );
         assert_eq!(
             oferecidas(Tipo::Decimal),

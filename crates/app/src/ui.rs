@@ -109,6 +109,45 @@ pub fn nota(p: &Paleta, texto: impl Into<SharedString>) -> Div {
         .child(texto.into())
 }
 
+/// Nota de aviso (`.note.warn` do protótipo).
+pub fn nota_aviso(p: &Paleta, texto: impl Into<SharedString>) -> Div {
+    nota(p, texto).bg(p.aviso_fundo).text_color(p.aviso)
+}
+
+/// Selo pequeno (`.badge` do protótipo); `ok` = verde.
+pub fn selo(p: &Paleta, texto: impl Into<SharedString>, ok: bool) -> Div {
+    div()
+        .text_size(px(11.))
+        .px(px(7.))
+        .py(px(1.))
+        .rounded(px(10.))
+        .bg(if ok { p.ok_fundo } else { p.superficie2 })
+        .text_color(if ok { p.ok } else { p.apagado })
+        .child(texto.into())
+}
+
+/// Barra de progresso com o texto abaixo (fração de 0 a 1).
+pub fn barra_progresso(p: &Paleta, fracao: f32, texto: impl Into<SharedString>) -> Div {
+    v_flex()
+        .mt(px(16.))
+        .gap(px(6.))
+        .child(
+            div()
+                .h(px(10.))
+                .w_full()
+                .rounded(px(6.))
+                .bg(p.superficie2)
+                .overflow_hidden()
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(fracao.clamp(0.02, 1.)))
+                        .bg(p.destaque),
+                ),
+        )
+        .child(pequeno(p, texto))
+}
+
 /// Etiqueta "PII" com o motivo da suspeita no tooltip.
 pub fn etiqueta_pii(
     p: &Paleta,

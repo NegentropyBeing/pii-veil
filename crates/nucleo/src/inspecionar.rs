@@ -47,6 +47,9 @@ pub struct InspecaoColuna {
     /// Cifragem reversível bloqueada (D19): a maioria dos valores tem menos de 1 milhão
     /// de possibilidades. Só se aplica a colunas de texto ou inteiras.
     pub cifra_reversivel_bloqueada: bool,
+    /// Valores não nulos com menos de 1 milhão de possibilidades (D35): fracos se
+    /// cifrados de forma reversível. Só conta em colunas de texto ou inteiras.
+    pub valores_curtos: usize,
     /// Os valores da coluna, para a Prévia da interface. `Debug` não os mostra (D32).
     pub valores: Valores,
 }
@@ -158,15 +161,18 @@ fn inspecionar_colunas(arquivo: &Arquivo, ai: usize) -> Vec<InspecaoColuna> {
             let presentes: Vec<&str> = celulas.iter().filter_map(|c| c.valor.as_deref()).collect();
             let tipo = aba.tipos[ci].unwrap_or_else(|| tipos::inferir(presentes.iter().copied()));
             let amostra = &presentes[..presentes.len().min(AMOSTRA)];
+            let curtos = if matches!(tipo, Tipo::Texto | Tipo::Inteiro) {
+                presentes
+                    .iter()
+                    .filter(|v| cifra::curto(v, tipo == Tipo::Inteiro))
+                    .count()
+            } else {
+                0
+            };
             InspecaoColuna {
                 suspeita: suspeita(nome, amostra, tipo),
-                cifra_reversivel_bloqueada: matches!(tipo, Tipo::Texto | Tipo::Inteiro)
-                    && presentes
-                        .iter()
-                        .filter(|v| cifra::curto(v, tipo == Tipo::Inteiro))
-                        .count()
-                        * 2
-                        > presentes.len(),
+                cifra_reversivel_bloqueada: curtos * 2 > presentes.len(),
+                valores_curtos: curtos,
                 mascara_sugerida: (tipo == Tipo::Texto)
                     .then(|| mascara::sugerir(amostra))
                     .flatten(),

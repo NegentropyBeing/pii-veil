@@ -3,10 +3,12 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod area_transferencia;
 mod erros;
 mod janela;
 mod paleta;
 mod preferencias;
+mod segredo;
 mod tecnicas;
 mod telas;
 mod textos;
