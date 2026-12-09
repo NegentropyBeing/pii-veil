@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::csv_bruto::{Codificacao, Documento};
 use crate::executar::cabecalho;
 use crate::tipos::{self, Tipo};
-use crate::{Erro, deteccao, mascara};
+use crate::{Erro, cifra, deteccao, mascara};
 
 /// Quantos valores não nulos de cada coluna entram na detecção por conteúdo.
 const AMOSTRA: usize = 1000;
@@ -38,6 +38,9 @@ pub struct InspecaoColuna {
     /// Máscara sugerida para substituição (D16), em colunas de texto cujos valores têm
     /// quase todos o mesmo comprimento. Ex.: `#######A`, `###.###.###-##`.
     pub mascara_sugerida: Option<String>,
+    /// Cifragem reversível bloqueada (D19): a maioria dos valores tem menos de 1 milhão
+    /// de possibilidades. Só se aplica a colunas de texto ou inteiras.
+    pub cifra_reversivel_bloqueada: bool,
 }
 
 /// Por que a coluna parece conter PII. É uma sugestão: a decisão é do usuário.
@@ -117,6 +120,13 @@ fn inspecionar_colunas(doc: &Documento) -> Vec<InspecaoColuna> {
             let amostra = &presentes[..presentes.len().min(AMOSTRA)];
             InspecaoColuna {
                 suspeita: suspeita(&nome, amostra, tipo),
+                cifra_reversivel_bloqueada: matches!(tipo, Tipo::Texto | Tipo::Inteiro)
+                    && presentes
+                        .iter()
+                        .filter(|v| cifra::curto(v, tipo == Tipo::Inteiro))
+                        .count()
+                        * 2
+                        > presentes.len(),
                 mascara_sugerida: (tipo == Tipo::Texto)
                     .then(|| mascara::sugerir(amostra))
                     .flatten(),

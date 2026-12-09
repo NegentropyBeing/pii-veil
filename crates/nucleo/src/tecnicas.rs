@@ -11,9 +11,11 @@ use rand::RngExt;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
+use crate::cifra::{self, Cifrador, Mestra};
 use crate::mascara;
 use crate::receita::{
     Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, SubstituirPor, Substituto, Truncar,
+    ValoresCurtos,
 };
 use crate::redacao::redigir_texto;
 use crate::substituicao::{self, Tabela};
@@ -33,16 +35,32 @@ pub(crate) enum Resultado {
 pub(crate) struct Contexto {
     rng: StdRng,
     tabelas: HashMap<(Substituto, String), Tabela>,
+    /// Chave mestra da cifragem reversível (D17), quando a receita usa essa técnica.
+    mestra: Option<Mestra>,
+    /// Chave aleatória da cifragem irreversível (D5): nunca sai da memória.
+    efemera: Mestra,
+    /// Cifradores por (reversível?, grupo) — sub-chave por grupo de colunas (D37).
+    cifradores: HashMap<(bool, String), Cifrador>,
+    /// Reverter em vez de tratar.
+    reverter: bool,
     /// Colisões da última coluna transformada (originais distintos, mesmo substituto).
     pub colisoes: usize,
+    /// Valores curtos (< 1 milhão de possibilidades) da última coluna cifrada.
+    pub curtos: usize,
 }
 
 impl Contexto {
-    pub(crate) fn new(rng: StdRng) -> Self {
+    pub(crate) fn new(mut rng: StdRng, mestra: Option<Mestra>, reverter: bool) -> Self {
+        let efemera = Mestra::aleatoria(&mut rng);
         Contexto {
             rng,
             tabelas: HashMap::new(),
+            mestra,
+            efemera,
+            cifradores: HashMap::new(),
+            reverter,
             colisoes: 0,
+            curtos: 0,
         }
     }
 }
@@ -56,18 +74,21 @@ pub(crate) fn transformar(
 ) -> Result<Vec<Resultado>, Erro> {
     checar_parametros(cfg)?;
     ctx.colisoes = 0;
+    ctx.curtos = 0;
     match cfg.tecnica {
         NomeTecnica::Redacao => redacao(cfg, tipo, delimitador, valores),
         NomeTecnica::Embaralhamento => Ok(embaralhar(valores, &mut ctx.rng)),
         NomeTecnica::Ruido => ruido(cfg, tipo, valores, &mut ctx.rng),
         NomeTecnica::Temperar => temperar(cfg, tipo, valores),
         NomeTecnica::Substituicao => substituicao(cfg, tipo, valores, ctx),
+        NomeTecnica::CifraReversivel => cifra_reversivel(cfg, tipo, valores, ctx),
+        NomeTecnica::CifraIrreversivel => cifra_irreversivel(cfg, tipo, valores, ctx),
     }
 }
 
 // ------------------------------------------------------------------ parâmetros
 
-fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 17] {
+fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 18] {
     [
         ("simbolo", cfg.simbolo.is_some()),
         ("substituir_por", cfg.substituir_por.is_some()),
@@ -86,6 +107,7 @@ fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 17] {
         ("consistente", cfg.consistente.is_some()),
         ("grupo", cfg.grupo.is_some()),
         ("mascara", cfg.mascara.is_some()),
+        ("valores_curtos", cfg.valores_curtos.is_some()),
     ]
 }
 
@@ -102,6 +124,8 @@ fn checar_parametros(cfg: &ConfigColuna) -> Result<(), Erro> {
         ],
         NomeTecnica::Temperar => &["forma", "multiplo", "arredondamento", "truncar", "fator"],
         NomeTecnica::Substituicao => &["substituto", "consistente", "grupo", "mascara"],
+        NomeTecnica::CifraReversivel => &["grupo", "valores_curtos"],
+        NomeTecnica::CifraIrreversivel => &["grupo", "consistente"],
     };
     match definidos(cfg)
         .into_iter()
@@ -548,6 +572,7 @@ fn substituicao(
         rng,
         tabelas,
         colisoes,
+        ..
     } = ctx;
     let mut tabela = consistente.then(|| {
         tabelas
@@ -573,5 +598,98 @@ fn substituicao(
         );
         *colisoes += usize::from(colidiu);
         Resultado::Trocar(Some(novo))
+    }))
+}
+
+// ------------------------------------------------------------------ cifragem (D4, D5)
+
+fn exigir_texto_ou_inteiro(cfg: &ConfigColuna, tipo: Tipo) -> Result<bool, Erro> {
+    match tipo {
+        Tipo::Texto => Ok(false),
+        Tipo::Inteiro => Ok(true),
+        _ => Err(Erro::TecnicaIncompativel {
+            coluna: cfg.nome.clone(),
+            tecnica: cfg.tecnica.nome(),
+            tipo,
+        }),
+    }
+}
+
+fn cifra_reversivel(
+    cfg: &ConfigColuna,
+    tipo: Tipo,
+    valores: &[Option<String>],
+    ctx: &mut Contexto,
+) -> Result<Vec<Resultado>, Erro> {
+    let inteiro = exigir_texto_ou_inteiro(cfg, tipo)?;
+    let Contexto {
+        mestra,
+        cifradores,
+        reverter,
+        curtos,
+        ..
+    } = ctx;
+    let mestra = mestra.as_ref().ok_or(Erro::SegredoAusente)?;
+    let presentes: Vec<&str> = valores.iter().flatten().map(String::as_str).collect();
+    let n_curtos = presentes
+        .iter()
+        .filter(|v| cifra::curto(v, inteiro))
+        .count();
+    if !*reverter && n_curtos * 2 > presentes.len() {
+        return Err(Erro::DominioPequeno {
+            coluna: cfg.nome.clone(),
+        });
+    }
+    let grupo = cfg.grupo.clone().unwrap_or_default();
+    let cifrador = cifradores
+        .entry((true, grupo.clone()))
+        .or_insert_with(|| Cifrador::new(mestra, &grupo));
+    let redigir_curtos = cfg.valores_curtos.unwrap_or_default() == ValoresCurtos::Redigir;
+    Ok(por_valor(valores, |v| {
+        if *reverter {
+            return Resultado::Trocar(Some(cifrador.decifrar(v, inteiro)));
+        }
+        if cifra::curto(v, inteiro) {
+            *curtos += 1;
+            if redigir_curtos {
+                return Resultado::Trocar(Some(redigir_texto(v, '*')));
+            }
+        }
+        Resultado::Trocar(Some(cifrador.cifrar(v, inteiro)))
+    }))
+}
+
+fn cifra_irreversivel(
+    cfg: &ConfigColuna,
+    tipo: Tipo,
+    valores: &[Option<String>],
+    ctx: &mut Contexto,
+) -> Result<Vec<Resultado>, Erro> {
+    let inteiro = exigir_texto_ou_inteiro(cfg, tipo)?;
+    let consistente = cfg.consistente.unwrap_or(true);
+    if !consistente && cfg.grupo.is_some() {
+        return Err(invalido(
+            cfg,
+            "grupo",
+            "só se aplica com consistente = true",
+        ));
+    }
+    let Contexto {
+        rng,
+        efemera,
+        cifradores,
+        ..
+    } = ctx;
+    if !consistente {
+        return Ok(por_valor(valores, |v| {
+            Resultado::Trocar(Some(cifra::aleatorio(v, inteiro, rng)))
+        }));
+    }
+    let grupo = cfg.grupo.clone().unwrap_or_default();
+    let cifrador = cifradores
+        .entry((false, grupo.clone()))
+        .or_insert_with(|| Cifrador::new(efemera, &grupo));
+    Ok(por_valor(valores, |v| {
+        Resultado::Trocar(Some(cifrador.cifrar(v, inteiro)))
     }))
 }

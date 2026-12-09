@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use crate::executar::ChaveGerada;
 use crate::{NomeTecnica, Tipo};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -11,6 +12,13 @@ pub struct Relatorio {
     pub arquivos: Vec<RelatorioArquivo>,
     /// Onde o relatório em Markdown foi gravado.
     pub caminho: PathBuf,
+    /// Executar: onde a receita usada foi gravada (necessária para reverter).
+    pub receita: Option<PathBuf>,
+    /// Executar com chave gerada: a chave, para o usuário guardar. Nunca vai para o
+    /// Markdown nem para nenhum arquivo (D17).
+    pub chave_gerada: Option<ChaveGerada>,
+    /// Relatório de uma reversão.
+    pub reversao: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -24,6 +32,8 @@ pub struct RelatorioArquivo {
     pub colunas: Vec<RelatorioColuna>,
     /// Colunas da receita que não existem neste arquivo.
     pub ausentes: Vec<String>,
+    /// Reverter: colunas tratadas com técnicas irreversíveis (ficam como estão).
+    pub nao_recuperaveis: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +50,10 @@ pub struct RelatorioColuna {
     /// Substituição consistente: originais distintos que receberam um substituto já usado
     /// (o espaço de substitutos era pequeno demais, ex.: nomes de uma só palavra).
     pub colisoes: usize,
+    /// Cifragem reversível: valores com menos de 1 milhão de possibilidades (D35).
+    pub curtos: usize,
+    /// Os valores curtos foram redigidos (não reversíveis) em vez de cifrados.
+    pub curtos_redigidos: bool,
 }
 
 fn nome_arquivo(caminho: &std::path::Path) -> String {
@@ -66,7 +80,12 @@ fn delimitador(c: char) -> &'static str {
 impl Relatorio {
     pub fn markdown(&self) -> String {
         let mut md = String::new();
-        let _ = writeln!(md, "# Relatório do pii-veil\n");
+        let titulo = if self.reversao {
+            "# Relatório de reversão do pii-veil"
+        } else {
+            "# Relatório do pii-veil"
+        };
+        let _ = writeln!(md, "{titulo}\n");
         let _ = writeln!(
             md,
             "> Este relatório não contém valores dos dados — apenas nomes de arquivos, nomes de colunas e contagens.\n"
@@ -109,6 +128,21 @@ impl Relatorio {
                     );
                 }
                 let _ = writeln!(md);
+                for c in a.colunas.iter().filter(|c| c.curtos > 0) {
+                    let _ = if c.curtos_redigidos {
+                        writeln!(
+                            md,
+                            "Na coluna `{}`, {} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram **redigidos**: não poderão ser revertidos.\n",
+                            c.nome, c.curtos
+                        )
+                    } else {
+                        writeln!(
+                            md,
+                            "Na coluna `{}`, {} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram cifrados com **proteção fraca**.\n",
+                            c.nome, c.curtos
+                        )
+                    };
+                }
                 for c in a.colunas.iter().filter(|c| c.colisoes > 0) {
                     let _ = writeln!(
                         md,
@@ -122,6 +156,18 @@ impl Relatorio {
                         "Ignorados: valores que não puderam ser interpretados no tipo da coluna e ficaram como estavam.\n"
                     );
                 }
+            }
+            if !a.nao_recuperaveis.is_empty() {
+                let nomes: Vec<String> = a
+                    .nao_recuperaveis
+                    .iter()
+                    .map(|n| format!("`{n}`"))
+                    .collect();
+                let _ = writeln!(
+                    md,
+                    "Colunas não recuperáveis (técnicas irreversíveis), mantidas como estavam: {}.\n",
+                    nomes.join(", ")
+                );
             }
             if !a.ausentes.is_empty() {
                 let nomes: Vec<String> = a.ausentes.iter().map(|n| format!("`{n}`")).collect();
