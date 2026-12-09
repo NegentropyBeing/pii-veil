@@ -34,6 +34,9 @@ pub struct RelatorioColuna {
     /// Valores não nulos que passaram pela técnica.
     pub tratados: usize,
     pub nulos: usize,
+    /// Valores que não puderam ser interpretados no tipo da coluna (vícios, como
+    /// `31/02/2020` numa coluna de datas) e ficaram como estavam.
+    pub ignorados: usize,
 }
 
 fn nome_arquivo(caminho: &std::path::Path) -> String {
@@ -87,21 +90,28 @@ impl Relatorio {
             } else {
                 let _ = writeln!(
                     md,
-                    "| Coluna | Tipo | Técnica | Valores tratados | Nulos mantidos |"
+                    "| Coluna | Tipo | Técnica | Valores tratados | Nulos mantidos | Ignorados |"
                 );
-                let _ = writeln!(md, "|---|---|---|---:|---:|");
+                let _ = writeln!(md, "|---|---|---|---:|---:|---:|");
                 for c in &a.colunas {
                     let _ = writeln!(
                         md,
-                        "| {} | {} | {} | {} | {} |",
+                        "| {} | {} | {} | {} | {} | {} |",
                         celula(&c.nome),
                         c.tipo.nome(),
                         c.tecnica.nome(),
                         c.tratados,
-                        c.nulos
+                        c.nulos,
+                        c.ignorados
                     );
                 }
                 let _ = writeln!(md);
+                if a.colunas.iter().any(|c| c.ignorados > 0) {
+                    let _ = writeln!(
+                        md,
+                        "Ignorados: valores que não puderam ser interpretados no tipo da coluna e ficaram como estavam.\n"
+                    );
+                }
             }
             if !a.ausentes.is_empty() {
                 let nomes: Vec<String> = a.ausentes.iter().map(|n| format!("`{n}`")).collect();

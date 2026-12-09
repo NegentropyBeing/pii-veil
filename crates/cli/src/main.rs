@@ -91,6 +91,7 @@ fn rodar(cli: Cli) -> Result<(), String> {
                 pasta_saida,
                 relatorio,
                 sobrescrever,
+                semente: None,
             };
             let rel = executar(&receita, &entradas, &opcoes).map_err(|e| e.to_string())?;
             for a in &rel.arquivos {
