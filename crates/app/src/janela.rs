@@ -1,0 +1,893 @@
+//! A janela do assistente (D36): barra superior, etapas Abrir → Prévia → Configurar →
+//! Executar → Relatório e o modo Reverter.
+//!
+//! A configuração é por **nome de coluna**, valendo em todos os arquivos abertos, como
+//! a receita (D37, D50).
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, WindowExt as _,
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{InputEvent, InputState},
+    notification::Notification,
+    table::TableState,
+    v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+use pii_veil_nucleo::{
+    ArquivoEntrada, Erro, Idioma, InspecaoArquivo, Opcoes, Progresso, Receita, Relatorio, Suspeita,
+    Tipo, VERSAO_RECEITA,
+};
+
+use crate::erros;
+use crate::paleta::{self, paleta};
+use crate::preferencias::{Preferencias, Tema};
+use crate::tecnicas::{self, Painel};
+use crate::telas::previa::TabelaPrevia;
+use crate::textos::{Lingua, idioma, t, tf};
+use crate::ui::{self, Opcao};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Modo {
+    Tratar,
+    Reverter,
+}
+
+pub const PASSOS: [&str; 5] = [
+    "passo_abrir",
+    "passo_previa",
+    "passo_configurar",
+    "passo_executar",
+    "passo_relatorio",
+];
+
+pub struct ArquivoAberto {
+    pub inspecao: InspecaoArquivo,
+    pub tamanho: u64,
+    pub tabela: Entity<TableState<TabelaPrevia>>,
+    /// Nome do arquivo de saída; vazio = nome padrão (D24).
+    pub saida: Entity<InputState>,
+}
+
+impl ArquivoAberto {
+    pub fn nome(&self) -> String {
+        nome_arquivo(&self.inspecao.caminho)
+    }
+
+    /// Planilha que será regravada (tem inventário de perdas).
+    pub fn e_planilha(&self) -> bool {
+        !self.inspecao.perdas.is_empty()
+    }
+}
+
+pub fn nome_arquivo(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| p.display().to_string())
+}
+
+/// Configuração de uma coluna, identificada pelo nome em todos os arquivos (D37).
+pub struct Coluna {
+    pub marcada: bool,
+    /// Bloco expansível aberto na etapa Configurar.
+    pub aberta: bool,
+    /// Tipo na primeira ocorrência.
+    pub tipo: Tipo,
+    pub suspeita: Option<Suspeita>,
+    /// Os 3 primeiros valores da primeira ocorrência (o "antes → depois").
+    pub amostra: Vec<Option<String>>,
+    pub painel: Painel,
+}
+
+impl Coluna {
+    pub fn contexto<'a>(&'a self, nome: &'a str) -> tecnicas::Coluna<'a> {
+        tecnicas::Coluna {
+            nome,
+            tipo: self.tipo,
+            amostra: &self.amostra,
+        }
+    }
+}
+
+pub struct Execucao {
+    /// Fração concluída (bits de um `f32`), escrita pela thread da execução.
+    pub progresso: Arc<AtomicU32>,
+    _tique: Task<()>,
+}
+
+pub struct Janela {
+    pub modo: Modo,
+    pub passo: usize,
+    pub arquivos: Vec<ArquivoAberto>,
+    /// Arquivos sendo inspecionados em segundo plano.
+    pub abrindo: usize,
+    pub xlsx_ciente: bool,
+    /// Arquivo na aba da Prévia.
+    pub ativo: usize,
+    pub colunas: HashMap<String, Coluna>,
+    pub pasta: Entity<InputState>,
+    pub execucao: Option<Execucao>,
+    pub relatorio: Option<Relatorio>,
+    pub erro: Option<SharedString>,
+    pub preferencias: Preferencias,
+    rolagem: ScrollHandle,
+    _assinaturas: Vec<Subscription>,
+}
+
+impl Janela {
+    pub fn new(preferencias: Preferencias, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let pasta = cx.new(|cx| InputState::new(window, cx));
+        let mut assinaturas =
+            vec![
+                cx.subscribe(&pasta, |j: &mut Janela, _, e: &InputEvent, cx| {
+                    if matches!(e, InputEvent::Change) {
+                        j.config_mudou(cx);
+                    }
+                }),
+            ];
+        // D29: sem escolha gravada, acompanha o tema do Windows também durante o uso.
+        assinaturas.push(cx.observe_window_appearance(window, |j, window, cx| {
+            if j.preferencias.tema.is_none() {
+                let escuro = matches!(
+                    window.appearance(),
+                    WindowAppearance::Dark | WindowAppearance::VibrantDark
+                );
+                paleta::aplicar(escuro, window, cx);
+            }
+        }));
+        let mut janela = Janela {
+            modo: Modo::Tratar,
+            passo: 0,
+            arquivos: Vec::new(),
+            abrindo: 0,
+            xlsx_ciente: false,
+            ativo: 0,
+            colunas: HashMap::new(),
+            pasta,
+            execucao: None,
+            relatorio: None,
+            erro: None,
+            preferencias,
+            rolagem: ScrollHandle::new(),
+            _assinaturas: assinaturas,
+        };
+        janela.atualizar_placeholders(window, cx);
+        janela
+    }
+
+    // ------------------------------------------------------------ etapas
+
+    /// A etapa mais adiantada disponível (`maxStep` do protótipo).
+    pub fn passo_maximo(&self) -> usize {
+        let planilha_sem_aviso =
+            self.arquivos.iter().any(ArquivoAberto::e_planilha) && !self.xlsx_ciente;
+        if self.arquivos.is_empty() || planilha_sem_aviso {
+            0
+        } else if !self.colunas.values().any(|c| c.marcada) {
+            1
+        } else if self.relatorio.is_none() {
+            3
+        } else {
+            4
+        }
+    }
+
+    pub fn ir_para(&mut self, passo: usize, cx: &mut Context<Self>) {
+        if passo <= self.passo_maximo() {
+            if passo != self.passo {
+                self.rolar_ao_topo();
+            }
+            self.passo = passo;
+            self.erro = None;
+            cx.notify();
+        }
+    }
+
+    fn rolar_ao_topo(&self) {
+        self.rolagem.set_offset(point(px(0.), px(0.)));
+    }
+
+    /// Qualquer mudança na configuração invalida o relatório anterior.
+    pub fn config_mudou(&mut self, cx: &mut Context<Self>) {
+        self.relatorio = None;
+        self.passo = self.passo.min(self.passo_maximo());
+        cx.notify();
+    }
+
+    pub fn painel_mut(&mut self, nome: &str) -> Option<&mut Painel> {
+        self.colunas.get_mut(nome).map(|c| &mut c.painel)
+    }
+
+    /// Nomes das colunas na ordem dos arquivos (primeira ocorrência).
+    pub fn nomes_em_ordem(&self) -> Vec<String> {
+        let mut vistos = std::collections::HashSet::new();
+        let mut nomes = Vec::new();
+        for a in &self.arquivos {
+            for c in &a.inspecao.colunas {
+                if vistos.insert(c.nome.as_str()) {
+                    nomes.push(c.nome.clone());
+                }
+            }
+        }
+        nomes
+    }
+
+    // ------------------------------------------------------------ arquivos
+
+    pub fn procurar_arquivos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(caminhos))) = rx.await {
+                let _ = this.update_in(cx, |j, window, cx| j.abrir(caminhos, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Inspeciona cada arquivo em segundo plano (arquivos grandes não travam a tela).
+    pub fn abrir(&mut self, caminhos: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        for caminho in caminhos {
+            let repetido = self
+                .arquivos
+                .iter()
+                .any(|a| mesmo_arquivo(&a.inspecao.caminho, &caminho));
+            if repetido {
+                let msg = tf(
+                    cx,
+                    "arquivo_repetido",
+                    &[("arquivo", &nome_arquivo(&caminho))],
+                );
+                window.push_notification(Notification::warning(msg), cx);
+                continue;
+            }
+            self.abrindo += 1;
+            let c = caminho.clone();
+            let tarefa = cx.background_spawn(async move {
+                let tamanho = std::fs::metadata(&c).map(|m| m.len()).unwrap_or(0);
+                (pii_veil_nucleo::inspecionar(&[c]), tamanho)
+            });
+            cx.spawn_in(window, async move |this, cx| {
+                let (resultado, tamanho) = tarefa.await;
+                let _ = this.update_in(cx, |j, window, cx| {
+                    j.abrindo -= 1;
+                    match resultado {
+                        Ok(mut i) => j.adicionar(i.arquivos.remove(0), tamanho, window, cx),
+                        Err(e) => {
+                            let msg = erros::mensagem(cx, &e);
+                            window.push_notification(Notification::error(msg), cx);
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
+    fn adicionar(
+        &mut self,
+        inspecao: InspecaoArquivo,
+        tamanho: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        for c in &inspecao.colunas {
+            if self.colunas.contains_key(&c.nome) {
+                continue;
+            }
+            let amostra = c.valores.primeiros(3);
+            let ctx = tecnicas::Coluna {
+                nome: &c.nome,
+                tipo: c.tipo,
+                amostra: &amostra,
+            };
+            let painel = Painel::novo(tecnicas::padrao(c.tipo), &ctx, window, cx);
+            self.colunas.insert(
+                c.nome.clone(),
+                Coluna {
+                    marcada: c.suspeita.is_some(),
+                    aberta: true,
+                    tipo: c.tipo,
+                    suspeita: c.suspeita,
+                    amostra,
+                    painel,
+                },
+            );
+        }
+        let janela = cx.entity().downgrade();
+        let delegado = TabelaPrevia::new(janela, inspecao.colunas.clone(), self.marcadas());
+        let tabela = cx.new(|cx| TableState::new(delegado, window, cx));
+        let saida = cx.new(|cx| InputState::new(window, cx));
+        self._assinaturas.push(
+            cx.subscribe(&saida, |j: &mut Janela, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::Change) {
+                    j.config_mudou(cx);
+                }
+            }),
+        );
+        self.arquivos.push(ArquivoAberto {
+            inspecao,
+            tamanho,
+            tabela,
+            saida,
+        });
+        self.atualizar_placeholders(window, cx);
+        self.config_mudou(cx);
+    }
+
+    pub fn remover(&mut self, indice: usize, cx: &mut Context<Self>) {
+        if indice >= self.arquivos.len() {
+            return;
+        }
+        self.arquivos.remove(indice);
+        let nomes: std::collections::HashSet<String> = self.nomes_em_ordem().into_iter().collect();
+        self.colunas.retain(|n, _| nomes.contains(n));
+        if !self.arquivos.iter().any(ArquivoAberto::e_planilha) {
+            self.xlsx_ciente = false;
+        }
+        self.ativo = self.ativo.min(self.arquivos.len().saturating_sub(1));
+        self.config_mudou(cx);
+    }
+
+    fn marcadas(&self) -> std::collections::HashSet<String> {
+        self.colunas
+            .iter()
+            .filter(|(_, c)| c.marcada)
+            .map(|(n, _)| n.clone())
+            .collect()
+    }
+
+    /// Marca ou desmarca uma coluna (em todos os arquivos, D37).
+    pub fn marcar(&mut self, nome: &str, marcada: bool, cx: &mut Context<Self>) {
+        if let Some(c) = self.colunas.get_mut(nome) {
+            c.marcada = marcada;
+        }
+        self.sincronizar_tabelas(cx);
+        self.config_mudou(cx);
+    }
+
+    /// Leva as marcações às caixas do cabeçalho das tabelas da Prévia.
+    fn sincronizar_tabelas(&self, cx: &mut Context<Self>) {
+        let marcadas = self.marcadas();
+        for a in &self.arquivos {
+            a.tabela.update(cx, |t, cx| {
+                t.delegate_mut().marcadas = marcadas.clone();
+                cx.notify();
+            });
+        }
+    }
+
+    pub fn trocar_tecnica(
+        &mut self,
+        nome: &str,
+        tecnica: pii_veil_nucleo::NomeTecnica,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(c) = self.colunas.get(nome) else {
+            return;
+        };
+        if c.painel.tecnica() == tecnica {
+            return;
+        }
+        let painel = Painel::novo(tecnica, &c.contexto(nome), window, cx);
+        if let Some(c) = self.colunas.get_mut(nome) {
+            c.painel = painel;
+        }
+        self.config_mudou(cx);
+    }
+
+    // ------------------------------------------------------------ receita
+
+    /// A receita da configuração atual: colunas marcadas, na ordem dos arquivos.
+    pub fn receita(&self, cx: &App) -> Receita {
+        let colunas = self
+            .nomes_em_ordem()
+            .into_iter()
+            .filter_map(|n| {
+                let c = self.colunas.get(&n).filter(|c| c.marcada)?;
+                Some(c.painel.config(&c.contexto(&n), cx))
+            })
+            .collect();
+        Receita {
+            versao: VERSAO_RECEITA,
+            idioma: Some(idioma(cx)),
+            cifra: None,
+            colunas,
+        }
+    }
+
+    pub fn carregar_receita(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(caminhos))) = rx.await
+                && let Some(caminho) = caminhos.into_iter().next()
+            {
+                let _ = this.update_in(cx, |j, window, cx| j.aplicar_receita(&caminho, window, cx));
+            }
+        })
+        .detach();
+    }
+
+    /// Aplica uma receita: ela passa a definir quais colunas são tratadas e como.
+    fn aplicar_receita(&mut self, caminho: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let receita = match Receita::carregar(caminho) {
+            Ok(r) => r,
+            Err(e) => {
+                let msg = erros::mensagem(cx, &e);
+                window.push_notification(Notification::error(msg), cx);
+                return;
+            }
+        };
+        for c in self.colunas.values_mut() {
+            c.marcada = false;
+        }
+        let mut aplicadas = 0;
+        let mut ausentes = Vec::new();
+        for cfg in &receita.colunas {
+            let Some(c) = self.colunas.get(&cfg.nome) else {
+                ausentes.push(format!("“{}”", cfg.nome));
+                continue;
+            };
+            let painel = Painel::de_receita(cfg, &c.contexto(&cfg.nome), window, cx);
+            if let Some(c) = self.colunas.get_mut(&cfg.nome) {
+                c.painel = painel;
+                c.marcada = true;
+                aplicadas += 1;
+            }
+        }
+        let msg = tf(cx, "receita_carregada", &[("n", &aplicadas.to_string())]);
+        window.push_notification(Notification::success(msg), cx);
+        if !ausentes.is_empty() {
+            let msg = tf(cx, "receita_ausentes", &[("colunas", &ausentes.join(", "))]);
+            window.push_notification(Notification::warning(msg), cx);
+        }
+        self.sincronizar_tabelas(cx);
+        self.config_mudou(cx);
+    }
+
+    pub fn salvar_receita(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let receita = self.receita(cx);
+        let pasta = self
+            .pasta_destino(cx)
+            .or_else(|| {
+                self.arquivos
+                    .first()
+                    .and_then(|a| a.inspecao.caminho.parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_default();
+        let rx = cx.prompt_for_new_path(&pasta, Some("receita.toml"));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(caminho))) = rx.await {
+                let resultado = std::fs::write(&caminho, receita.para_toml());
+                let _ = this.update_in(cx, |_, window, cx| {
+                    let nota = match resultado {
+                        Ok(()) => Notification::success(tf(
+                            cx,
+                            "receita_salva",
+                            &[("caminho", &caminho.display().to_string())],
+                        )),
+                        Err(e) => Notification::error(erros::mensagem(
+                            cx,
+                            &Erro::Io {
+                                caminho: caminho.clone(),
+                                fonte: e,
+                            },
+                        )),
+                    };
+                    window.push_notification(nota, cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    // ------------------------------------------------------------ executar
+
+    pub fn pasta_destino(&self, cx: &App) -> Option<PathBuf> {
+        let v = self.pasta.read(cx).value().trim().to_string();
+        (!v.is_empty()).then(|| PathBuf::from(v))
+    }
+
+    pub fn procurar_pasta(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: None,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(caminhos))) = rx.await
+                && let Some(pasta) = caminhos.into_iter().next()
+            {
+                let _ = this.update_in(cx, |j, window, cx| {
+                    j.pasta.update(cx, |s, cx| {
+                        s.set_value(pasta.display().to_string(), window, cx)
+                    });
+                    j.config_mudou(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Nome de saída padrão, com o sufixo do idioma (D24): `pacientes_tratado.csv`.
+    pub fn nome_padrao(cx: &App, entrada: &Path) -> String {
+        let radical = entrada.file_stem().unwrap_or_default().to_string_lossy();
+        let sufixo = t(cx, "sufixo");
+        match entrada.extension() {
+            Some(ext) => format!("{radical}_{sufixo}.{}", ext.to_string_lossy()),
+            None => format!("{radical}_{sufixo}"),
+        }
+    }
+
+    fn atualizar_placeholders(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let pasta = t(cx, "pasta_padrao");
+        self.pasta
+            .update(cx, |s, cx| s.set_placeholder(pasta, window, cx));
+        for a in &self.arquivos {
+            let padrao = Self::nome_padrao(cx, &a.inspecao.caminho);
+            a.saida
+                .update(cx, |s, cx| s.set_placeholder(padrao, window, cx));
+        }
+    }
+
+    pub fn executar(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if self.execucao.is_some() {
+            return;
+        }
+        self.erro = None;
+        let receita = self.receita(cx);
+        let entradas: Vec<ArquivoEntrada> = self
+            .arquivos
+            .iter()
+            .map(|a| {
+                let digitado = a.saida.read(cx).value().trim().to_string();
+                let nome = if digitado.is_empty() {
+                    Self::nome_padrao(cx, &a.inspecao.caminho)
+                } else {
+                    digitado
+                };
+                ArquivoEntrada::new(&a.inspecao.caminho).com_saida(nome)
+            })
+            .collect();
+        let progresso = Arc::new(AtomicU32::new(0));
+        let escrita = progresso.clone();
+        let opcoes = Opcoes {
+            pasta_saida: self.pasta_destino(cx),
+            progresso: Some(Progresso::new(move |f| {
+                escrita.store(f.to_bits(), Ordering::Relaxed)
+            })),
+            idioma: idioma(cx),
+            ..Opcoes::default()
+        };
+        let tarefa =
+            cx.background_spawn(
+                async move { pii_veil_nucleo::executar(&receita, &entradas, &opcoes) },
+            );
+        cx.spawn(async move |this, cx| {
+            let resultado = tarefa.await;
+            let _ = this.update(cx, |j, cx| j.fim_execucao(resultado, cx));
+        })
+        .detach();
+        // Redesenha a barra de progresso enquanto a execução anda.
+        let tique = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        });
+        self.execucao = Some(Execucao {
+            progresso,
+            _tique: tique,
+        });
+        cx.notify();
+    }
+
+    fn fim_execucao(&mut self, resultado: Result<Relatorio, Erro>, cx: &mut Context<Self>) {
+        self.execucao = None;
+        match resultado {
+            Ok(relatorio) => {
+                self.relatorio = Some(relatorio);
+                self.passo = 4;
+                self.rolar_ao_topo();
+            }
+            Err(e) => self.erro = Some(erros::mensagem(cx, &e)),
+        }
+        cx.notify();
+    }
+
+    pub fn progresso(&self) -> Option<f32> {
+        self.execucao
+            .as_ref()
+            .map(|e| f32::from_bits(e.progresso.load(Ordering::Relaxed)))
+    }
+
+    /// Volta à configuração para ajustar e executar de novo.
+    pub fn ajustar_de_novo(&mut self, cx: &mut Context<Self>) {
+        self.relatorio = None;
+        self.passo = 2;
+        cx.notify();
+    }
+
+    // ------------------------------------------------------------ preferências
+
+    pub fn trocar_tema(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let escuro = !cx.theme().is_dark();
+        self.preferencias.tema = Some(if escuro { Tema::Escuro } else { Tema::Claro });
+        self.preferencias.salvar();
+        paleta::aplicar(escuro, window, cx);
+        cx.notify();
+    }
+
+    pub fn trocar_idioma(&mut self, novo: Idioma, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferencias.idioma = Some(novo);
+        self.preferencias.salvar();
+        definir_idioma(novo, cx);
+        self.atualizar_placeholders(window, cx);
+        // Receita e relatório saem no idioma escolhido (D30): um relatório já exibido
+        // foi gravado no idioma anterior.
+        self.config_mudou(cx);
+    }
+}
+
+fn mesmo_arquivo(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// Define o idioma da interface e dos textos internos dos componentes.
+pub fn definir_idioma(idioma: Idioma, cx: &mut App) {
+    cx.set_global(Lingua(idioma));
+    gpui_kit::component::set_locale(match idioma {
+        Idioma::Pt => "pt-BR",
+        Idioma::En => "en",
+    });
+}
+
+// ---------------------------------------------------------------- moldura
+
+impl Render for Janela {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = paleta(cx);
+        self.passo = self.passo.min(self.passo_maximo());
+        let conteudo = match self.modo {
+            Modo::Reverter => self.render_reverter(cx).into_any_element(),
+            Modo::Tratar => v_flex()
+                .gap(px(10.))
+                .child(self.render_etapas(cx))
+                .child(match self.passo {
+                    0 => self.render_abrir(window, cx).into_any_element(),
+                    1 => self.render_previa(window, cx).into_any_element(),
+                    2 => self.render_configurar(cx).into_any_element(),
+                    3 => self.render_executar(cx).into_any_element(),
+                    _ => self.render_relatorio(cx).into_any_element(),
+                })
+                .child(self.render_navegacao(cx))
+                .into_any_element(),
+        };
+        v_flex()
+            .size_full()
+            .bg(p.fundo)
+            .text_color(p.texto)
+            .text_size(px(14.))
+            .child(self.render_topo(cx))
+            .child(
+                div()
+                    .id("rolagem")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.rolagem)
+                    .child(
+                        h_flex().w_full().justify_center().child(
+                            div()
+                                .w_full()
+                                .max_w(px(980.))
+                                .px(px(24.))
+                                .py(px(10.))
+                                .pb(px(24.))
+                                .child(conteudo),
+                        ),
+                    ),
+            )
+    }
+}
+
+impl Janela {
+    fn render_topo(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = paleta(cx);
+        let segmento = |id: &'static str, rotulo: SharedString, ativo: bool, modo: Modo| {
+            div()
+                .id(id)
+                .px(px(12.))
+                .py(px(4.))
+                .cursor_pointer()
+                .when(ativo, |d| {
+                    d.bg(p.destaque)
+                        .text_color(p.sobre_destaque)
+                        .font_weight(FontWeight::BOLD)
+                })
+                .child(rotulo)
+                .on_click(cx.listener(move |j, _, _, cx| {
+                    if j.execucao.is_none() {
+                        j.modo = modo;
+                        cx.notify();
+                    }
+                }))
+        };
+        let atual = idioma(cx);
+        let janela = cx.entity().downgrade();
+        let opcao_idioma = |i: Idioma, rotulo: &'static str| {
+            let janela = janela.clone();
+            Opcao {
+                rotulo: rotulo.into(),
+                marcada: atual == i,
+                desabilitada: false,
+                ao_escolher: std::rc::Rc::new(move |window, cx| {
+                    let _ = janela.update(cx, |j, cx| j.trocar_idioma(i, window, cx));
+                }),
+            }
+        };
+        let escuro = cx.theme().is_dark();
+        h_flex()
+            .w_full()
+            .gap(px(14.))
+            .px(px(24.))
+            .py(px(12.))
+            .bg(p.superficie)
+            .border_b_1()
+            .border_color(p.borda)
+            .child(
+                h_flex()
+                    .text_size(px(17.))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .child("pii")
+                    .child(div().text_color(p.destaque).child("·"))
+                    .child("veil"),
+            )
+            .child(
+                h_flex()
+                    .border_1()
+                    .border_color(p.borda)
+                    .rounded(px(8.))
+                    .overflow_hidden()
+                    .child(segmento(
+                        "modo-tratar",
+                        t(cx, "modo_tratar"),
+                        self.modo == Modo::Tratar,
+                        Modo::Tratar,
+                    ))
+                    .child(segmento(
+                        "modo-reverter",
+                        t(cx, "modo_reverter"),
+                        self.modo == Modo::Reverter,
+                        Modo::Reverter,
+                    )),
+            )
+            .child(div().flex_1())
+            .child(div().id("idioma").child(ui::escolha(
+                "seletor-idioma",
+                match atual {
+                    Idioma::Pt => "PT".into(),
+                    Idioma::En => "EN".into(),
+                },
+                vec![
+                    opcao_idioma(Idioma::Pt, "PT"),
+                    opcao_idioma(Idioma::En, "EN"),
+                ],
+            )))
+            .child(
+                Button::new("tema")
+                    .ghost()
+                    .small()
+                    .icon(if escuro {
+                        IconName::Sun
+                    } else {
+                        IconName::Moon
+                    })
+                    .label(t(cx, if escuro { "modo_claro" } else { "modo_noturno" }))
+                    .tooltip(t(cx, "tema"))
+                    .on_click(cx.listener(|j, _, window, cx| j.trocar_tema(window, cx))),
+            )
+    }
+
+    fn render_etapas(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = paleta(cx);
+        let maximo = self.passo_maximo();
+        h_flex()
+            .flex_wrap()
+            .gap(px(6.))
+            .py(px(4.))
+            .children(PASSOS.iter().enumerate().map(|(i, chave)| {
+                let atual = i == self.passo;
+                let feito = i < self.passo;
+                let bloqueado = i > maximo;
+                let circulo = div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(px(24.))
+                    .rounded_full()
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::BOLD)
+                    .map(|d| {
+                        if atual {
+                            d.bg(p.destaque)
+                                .text_color(p.sobre_destaque)
+                                .child((i + 1).to_string())
+                        } else if feito {
+                            d.bg(p.ok_fundo)
+                                .text_color(p.ok)
+                                .child(Icon::new(IconName::Check).xsmall())
+                        } else {
+                            d.bg(p.superficie2).child((i + 1).to_string())
+                        }
+                    });
+                h_flex()
+                    .id(("passo", i))
+                    .gap(px(8.))
+                    .px(px(12.))
+                    .py(px(6.))
+                    .rounded(px(20.))
+                    .border_1()
+                    .border_color(if atual { p.borda } else { transparent_black() })
+                    .when(atual, |d| d.bg(p.superficie).font_weight(FontWeight::BOLD))
+                    .when(!atual, |d| d.text_color(p.apagado))
+                    .when(bloqueado, |d| d.opacity(0.45))
+                    .when(!bloqueado, |d| d.cursor_pointer())
+                    .child(circulo)
+                    .child(t(cx, chave))
+                    .on_click(cx.listener(move |j, _, _, cx| {
+                        if j.execucao.is_none() {
+                            j.ir_para(i, cx)
+                        }
+                    }))
+            }))
+    }
+
+    fn render_navegacao(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let maximo = self.passo_maximo();
+        let passo = self.passo;
+        let voltar = Button::new("voltar")
+            .ghost()
+            .label(t(cx, "voltar"))
+            .disabled(passo == 0)
+            .on_click(cx.listener(move |j, _, _, cx| j.ir_para(passo.saturating_sub(1), cx)));
+        match passo {
+            0..=2 => h_flex().mt(px(14.)).justify_between().child(voltar).child(
+                Button::new("avancar")
+                    .primary()
+                    .label(t(cx, "avancar"))
+                    .disabled(passo + 1 > maximo)
+                    .on_click(cx.listener(move |j, _, _, cx| j.ir_para(passo + 1, cx))),
+            ),
+            3 if self.execucao.is_none() => h_flex().mt(px(14.)).child(voltar),
+            _ => h_flex(),
+        }
+    }
+}

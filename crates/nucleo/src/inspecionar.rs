@@ -1,13 +1,15 @@
 //! Operação Inspecionar (D23, D28): descreve as colunas de cada arquivo e aponta as
 //! suspeitas de PII. Só nomes, tipos e contagens — nunca valores dos dados (D32).
 
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::tabela::{Aba, Arquivo};
+use crate::tabela::Arquivo;
 use crate::tipos::{self, Tipo};
-use crate::{Erro, cifra, deteccao, mascara};
+use crate::{Erro, Perda, cifra, deteccao, mascara};
 
 /// Quantos valores não nulos de cada coluna entram na detecção por conteúdo.
 const AMOSTRA: usize = 1000;
@@ -24,7 +26,7 @@ pub struct InspecaoArquivo {
     /// Delimitador do CSV/TSV (`None` em Parquet e XLSX).
     pub delimitador: Option<char>,
     /// XLSX: o que se perderá se o arquivo for regravado (D12).
-    pub perdas: Vec<String>,
+    pub perdas: Vec<Perda>,
     /// Registros de dados (sem o cabeçalho).
     pub registros: usize,
     pub colunas: Vec<InspecaoColuna>,
@@ -45,6 +47,42 @@ pub struct InspecaoColuna {
     /// Cifragem reversível bloqueada (D19): a maioria dos valores tem menos de 1 milhão
     /// de possibilidades. Só se aplica a colunas de texto ou inteiras.
     pub cifra_reversivel_bloqueada: bool,
+    /// Os valores da coluna, para a Prévia da interface. `Debug` não os mostra (D32).
+    pub valores: Valores,
+}
+
+/// Os valores de uma coluna, um por registro de dados, na ordem do arquivo (`None` =
+/// nulo, ou célula ausente numa linha irregular). Clonar é barato (compartilhado).
+///
+/// Nunca aparecem em `Debug`, para não vazarem em logs (D32).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Valores(Arc<Vec<Option<String>>>);
+
+impl Valores {
+    /// Quantos registros a coluna tem.
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// O valor do registro `linha` (a partir de 0); `None` se nulo ou fora do arquivo.
+    pub fn get(&self, linha: usize) -> Option<&str> {
+        self.0.get(linha).and_then(Option::as_deref)
+    }
+
+    /// Os `n` primeiros valores (ou todos, se houver menos), ex.: para o "antes → depois".
+    pub fn primeiros(&self, n: usize) -> Vec<Option<String>> {
+        self.0[..n.min(self.0.len())].to_vec()
+    }
+}
+
+impl fmt::Debug for Valores {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Valores({} registros, ***)", self.0.len())
+    }
 }
 
 /// Por que a coluna parece conter PII. É uma sugestão: a decisão é do usuário.
@@ -102,13 +140,16 @@ pub fn inspecionar(caminhos: &[PathBuf]) -> Result<Inspecao, Erro> {
             delimitador: arquivo.delimitador.map(char::from),
             perdas: arquivo.perdas.clone(),
             registros: arquivo.registros(),
-            colunas: arquivo.abas.iter().flat_map(inspecionar_colunas).collect(),
+            colunas: (0..arquivo.abas.len())
+                .flat_map(|ai| inspecionar_colunas(&arquivo, ai))
+                .collect(),
         });
     }
     Ok(Inspecao { arquivos })
 }
 
-fn inspecionar_colunas(aba: &Aba) -> Vec<InspecaoColuna> {
+fn inspecionar_colunas(arquivo: &Arquivo, ai: usize) -> Vec<InspecaoColuna> {
+    let aba = &arquivo.abas[ai];
     aba.cabecalho
         .iter()
         .enumerate()
@@ -130,6 +171,7 @@ fn inspecionar_colunas(aba: &Aba) -> Vec<InspecaoColuna> {
                     .then(|| mascara::sugerir(amostra))
                     .flatten(),
                 nulos: celulas.len() - presentes.len(),
+                valores: Valores(Arc::new(arquivo.valores_por_registro(ai, ci))),
                 nome: nome.clone(),
                 aba: aba.nome.clone(),
                 tipo,

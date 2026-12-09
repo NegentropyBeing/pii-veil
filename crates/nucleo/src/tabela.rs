@@ -13,7 +13,7 @@ use std::path::Path;
 
 use crate::csv_bruto::{Documento, SEM_DELIMITADOR, Troca};
 use crate::formato_xlsx::Origem;
-use crate::{Erro, Tipo, formato_parquet, formato_xlsx};
+use crate::{Erro, Perda, Tipo, formato_parquet, formato_xlsx};
 
 pub(crate) struct Celula {
     /// Identifica a linha para a regravação (no CSV, o índice do registro).
@@ -52,7 +52,7 @@ pub(crate) struct Arquivo {
     /// Delimitador do CSV/TSV (`None` também num texto de uma coluna só).
     pub delimitador: Option<u8>,
     /// XLSX: o que se perde se o arquivo for regravado (D12).
-    pub perdas: Vec<String>,
+    pub perdas: Vec<Perda>,
     /// Planilhas que não são .xlsx são gravadas como .xlsx (D49).
     pub extensao_saida: Option<&'static str>,
     original: Vec<u8>,
@@ -111,6 +111,28 @@ impl Arquivo {
 
     pub(crate) fn registros(&self) -> usize {
         self.abas.iter().map(|a| a.registros).sum()
+    }
+
+    /// Os valores de uma coluna, um por registro de dados, alinhados às linhas do
+    /// arquivo: num CSV com linhas irregulares, o registro sem a coluna vira `None`.
+    pub(crate) fn valores_por_registro(&self, aba: usize, coluna: usize) -> Vec<Option<String>> {
+        let aba = &self.abas[aba];
+        // CSV e XLSX numeram a partir do cabeçalho (linha 0); Parquet, a partir dos dados.
+        let primeira = match self.formato {
+            Formato::Parquet(_) => 0,
+            Formato::Csv(_) | Formato::Xlsx(_) => 1,
+        };
+        let mut valores = vec![None; aba.registros];
+        for celula in &aba.colunas[coluna] {
+            if let Some(v) = celula
+                .linha
+                .checked_sub(primeira)
+                .and_then(|i| valores.get_mut(i))
+            {
+                v.clone_from(&celula.valor);
+            }
+        }
+        valores
     }
 
     /// O arquivo de saída: cópia exata quando não há mudanças; senão, regravado.

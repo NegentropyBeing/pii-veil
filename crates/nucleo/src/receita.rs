@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Erro, Tipo};
+use crate::{Erro, Idioma, Tipo};
 
 /// Versão atual do formato da receita.
 pub const VERSAO_RECEITA: u32 = 1;
@@ -55,6 +55,10 @@ pub const VERSAO_RECEITA: u32 = 1;
 #[serde(deny_unknown_fields)]
 pub struct Receita {
     pub versao: u32,
+    /// Idioma em que a receita foi gravada (D30). Só informativo: chaves e valores do
+    /// TOML são os mesmos em qualquer idioma, para a receita valer em qualquer interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idioma: Option<Idioma>,
     /// Gravado pelo app quando há cifragem reversível (D17): como derivar e verificar a
     /// chave. **Nunca** contém a chave nem a senha. Necessário para Reverter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -258,6 +262,7 @@ impl Receita {
     pub fn vazia() -> Self {
         Receita {
             versao: VERSAO_RECEITA,
+            idioma: None,
             cifra: None,
             colunas: Vec::new(),
         }
@@ -282,7 +287,18 @@ impl Receita {
         Self::de_toml(&texto)
     }
 
+    /// O TOML da receita, com um cabeçalho comentado no idioma da receita (padrão:
+    /// português).
     pub fn para_toml(&self) -> String {
-        toml::to_string_pretty(self).expect("a receita sempre é serializável")
+        let cabecalho = self.idioma.unwrap_or_default().escolher(
+            "# Receita do pii-veil: configuração reutilizável de um tratamento.\n\
+             # Não contém chave, senha nem valores dos dados. É necessária para reverter.\n\
+             # Chaves e valores são identificadores fixos, válidos em qualquer idioma.\n\n",
+            "# pii-veil recipe: reusable configuration of a treatment.\n\
+             # It holds no key, passphrase or data values. It is required to revert.\n\
+             # Keys and values are fixed identifiers (in Portuguese), valid in any language.\n\n",
+        );
+        let corpo = toml::to_string_pretty(self).expect("a receita sempre é serializável");
+        format!("{cabecalho}{corpo}")
     }
 }

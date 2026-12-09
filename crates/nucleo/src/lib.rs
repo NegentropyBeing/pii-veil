@@ -16,10 +16,12 @@ mod erro;
 mod executar;
 mod formato_parquet;
 mod formato_xlsx;
+mod idioma;
 mod inspecionar;
 mod mascara;
 mod nomes;
 mod numeros;
+mod perdas;
 mod receita;
 mod redacao;
 mod relatorio;
@@ -29,10 +31,14 @@ mod tecnicas;
 mod tipos;
 
 pub use erro::Erro;
-pub use executar::{ArquivoEntrada, ChaveGerada, Opcoes, Segredo, executar, reverter};
-pub use inspecionar::{
-    Categoria, Inspecao, InspecaoArquivo, InspecaoColuna, Suspeita, inspecionar,
+pub use executar::{
+    ArquivoEntrada, ChaveGerada, Opcoes, Progresso, Segredo, executar, reverter, simular,
 };
+pub use idioma::Idioma;
+pub use inspecionar::{
+    Categoria, Inspecao, InspecaoArquivo, InspecaoColuna, Suspeita, Valores, inspecionar,
+};
+pub use perdas::Perda;
 pub use receita::{
     Arredondamento, CifraReceita, ConfigColuna, FormaTemperar, ModoChave, NomeTecnica, Receita,
     SubstituirPor, Substituto, Truncar, VERSAO_RECEITA, ValoresCurtos,
