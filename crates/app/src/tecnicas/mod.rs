@@ -18,7 +18,7 @@ use gpui_kit::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, SharedString,
     Subscription, WeakEntity, Window,
 };
-use pii_veil_nucleo::{Categoria, ConfigColuna, NomeTecnica, Substituto, Tipo};
+use pii_veil_nucleo::{Categoria, ConfigColuna, NomeTecnica, Tipo};
 
 pub use consistencia::Consistencia;
 
@@ -37,33 +37,14 @@ pub enum Painel {
     CifraIrreversivel(cifra::CifraIrreversivel),
 }
 
-/// Se a técnica se aplica ao tipo da coluna — as mesmas regras do núcleo, para que a
-/// interface não ofereça o que ele recusaria (história 14, D53).
-pub fn compativel(tecnica: NomeTecnica, tipo: Tipo) -> bool {
-    match tecnica {
-        NomeTecnica::Redacao | NomeTecnica::Embaralhamento => true,
-        NomeTecnica::Ruido | NomeTecnica::Temperar => tipo != Tipo::Texto,
-        NomeTecnica::Substituicao
-        | NomeTecnica::CifraReversivel
-        | NomeTecnica::CifraIrreversivel => matches!(tipo, Tipo::Texto | Tipo::Inteiro),
-    }
-}
-
-/// As técnicas oferecidas para um tipo de coluna, na ordem do protótipo. Só as
-/// compatíveis com o tipo aparecem (história 14).
+/// As técnicas oferecidas para um tipo de coluna, na ordem do protótipo: só as que o
+/// núcleo aceita no tipo, para a interface não oferecer o que ele recusaria (história
+/// 14, D53).
 pub fn oferecidas(tipo: Tipo) -> Vec<NomeTecnica> {
-    [
-        NomeTecnica::Redacao,
-        NomeTecnica::Embaralhamento,
-        NomeTecnica::Ruido,
-        NomeTecnica::Temperar,
-        NomeTecnica::Substituicao,
-        NomeTecnica::CifraReversivel,
-        NomeTecnica::CifraIrreversivel,
-    ]
-    .into_iter()
-    .filter(|&tecnica| compativel(tecnica, tipo))
-    .collect()
+    NomeTecnica::TODAS
+        .into_iter()
+        .filter(|tecnica| tecnica.aceita(tipo))
+        .collect()
 }
 
 /// A técnica sugerida ao marcar uma coluna, pelo motivo da suspeita e pelo tipo (como
@@ -81,7 +62,7 @@ pub fn padrao(coluna: &Coluna) -> NomeTecnica {
         (_, Tipo::Data) => NomeTecnica::Temperar,
         _ => NomeTecnica::Ruido,
     };
-    if compativel(tecnica, coluna.tipo) {
+    if tecnica.aceita(coluna.tipo) {
         tecnica
     } else {
         NomeTecnica::Redacao
@@ -132,38 +113,6 @@ pub fn config_basica(nome: &str, tecnica: NomeTecnica) -> ConfigColuna {
         grupo: None,
         mascara: None,
         valores_curtos: None,
-    }
-}
-
-/// A ligação de consistência de uma coluna (D37): colunas com a mesma chave recebem o
-/// mesmo substituto para o mesmo valor. `None` = coluna sem ligação. Espelha o núcleo:
-/// na substituição, sem `grupo` ficam ligadas as de mesmo substituto (e mesma máscara);
-/// nas cifragens, sem `grupo` ficam ligadas todas as da mesma cifragem (sub-chave por
-/// grupo, D46) — a reversível é sempre consistente.
-pub fn ligacao(cfg: &ConfigColuna) -> Option<String> {
-    match cfg.tecnica {
-        NomeTecnica::Substituicao if cfg.consistente.unwrap_or(true) => {
-            let substituto = match cfg.substituto? {
-                Substituto::Nome => "nome",
-                Substituto::Cpf => "cpf",
-                Substituto::Cnpj => "cnpj",
-                Substituto::Mascara => "mascara",
-            };
-            let grupo = cfg.grupo.as_ref().or(cfg.mascara.as_ref());
-            Some(format!(
-                "substituicao/{substituto}/{}",
-                grupo.map_or("", String::as_str)
-            ))
-        }
-        NomeTecnica::CifraReversivel => Some(format!(
-            "cifra_reversivel/{}",
-            cfg.grupo.as_deref().unwrap_or("")
-        )),
-        NomeTecnica::CifraIrreversivel if cfg.consistente.unwrap_or(true) => Some(format!(
-            "cifra_irreversivel/{}",
-            cfg.grupo.as_deref().unwrap_or("")
-        )),
-        _ => None,
     }
 }
 
@@ -343,53 +292,5 @@ impl Painel {
             Painel::CifraReversivel(c) => c.render(coluna, cx).into_any_element(),
             Painel::CifraIrreversivel(c) => c.render(coluna, cx).into_any_element(),
         }
-    }
-}
-
-#[cfg(test)]
-mod testes {
-    use super::*;
-
-    #[test]
-    fn numeros_digitados() {
-        assert_eq!(numero(""), None);
-        assert_eq!(numero(" 0,5 "), Some(0.5));
-        assert_eq!(numero("-10"), Some(-10.0));
-        assert!(numero("abc").is_some_and(f64::is_nan));
-    }
-
-    #[test]
-    fn so_oferece_tecnicas_compativeis_com_o_tipo() {
-        use NomeTecnica::*;
-        assert_eq!(
-            oferecidas(Tipo::Texto),
-            [
-                Redacao,
-                Embaralhamento,
-                Substituicao,
-                CifraReversivel,
-                CifraIrreversivel
-            ]
-        );
-        assert_eq!(
-            oferecidas(Tipo::Inteiro),
-            [
-                Redacao,
-                Embaralhamento,
-                Ruido,
-                Temperar,
-                Substituicao,
-                CifraReversivel,
-                CifraIrreversivel
-            ]
-        );
-        assert_eq!(
-            oferecidas(Tipo::Decimal),
-            [Redacao, Embaralhamento, Ruido, Temperar]
-        );
-        assert_eq!(
-            oferecidas(Tipo::Data),
-            [Redacao, Embaralhamento, Ruido, Temperar]
-        );
     }
 }

@@ -168,6 +168,56 @@ pub struct ConfigColuna {
     pub valores_curtos: Option<ValoresCurtos>,
 }
 
+/// A ligação de consistência de uma coluna (D13, D37, D46): colunas com a mesma ligação
+/// recebem o mesmo resultado para o mesmo valor, inclusive entre arquivos.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Ligacao {
+    tecnica: NomeTecnica,
+    substituto: Option<Substituto>,
+    grupo: String,
+}
+
+impl Ligacao {
+    /// O grupo da ligação (da receita, ou a máscara na substituição por máscara).
+    pub(crate) fn grupo(&self) -> &str {
+        &self.grupo
+    }
+}
+
+impl ConfigColuna {
+    /// A ligação da coluna, ou `None` se ela não compartilha resultados com outras.
+    ///
+    /// Substituição consistente: sem `grupo`, ficam ligadas as colunas com o mesmo
+    /// substituto (e, com máscara, a mesma máscara). Cifragens: sem `grupo`, ficam
+    /// ligadas todas as da mesma cifragem (a reversível é sempre consistente).
+    pub fn ligacao(&self) -> Option<Ligacao> {
+        let consistente = self.consistente.unwrap_or(true);
+        let grupo = || self.grupo.clone().unwrap_or_default();
+        match self.tecnica {
+            NomeTecnica::Substituicao if consistente => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: Some(self.substituto?),
+                grupo: self
+                    .grupo
+                    .clone()
+                    .or_else(|| self.mascara.clone())
+                    .unwrap_or_default(),
+            }),
+            NomeTecnica::CifraReversivel => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: None,
+                grupo: grupo(),
+            }),
+            NomeTecnica::CifraIrreversivel if consistente => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: None,
+                grupo: grupo(),
+            }),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ValoresCurtos {
@@ -176,7 +226,7 @@ pub enum ValoresCurtos {
     Redigir,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NomeTecnica {
     /// D8: letras e dígitos viram um símbolo fixo (texto); valor fixo ou nulo (número, data).
@@ -196,6 +246,30 @@ pub enum NomeTecnica {
 }
 
 impl NomeTecnica {
+    /// Todas as técnicas, na ordem em que a interface as oferece.
+    pub const TODAS: [NomeTecnica; 7] = [
+        NomeTecnica::Redacao,
+        NomeTecnica::Embaralhamento,
+        NomeTecnica::Ruido,
+        NomeTecnica::Temperar,
+        NomeTecnica::Substituicao,
+        NomeTecnica::CifraReversivel,
+        NomeTecnica::CifraIrreversivel,
+    ];
+
+    /// Se a técnica se aplica a colunas do tipo (D53): redação e embaralhamento em
+    /// todos; ruído e temperar em números e datas; substituição e cifragens em texto e
+    /// inteiro. Fora disso, a execução recusa com [`Erro::TecnicaIncompativel`].
+    pub fn aceita(self, tipo: Tipo) -> bool {
+        match self {
+            NomeTecnica::Redacao | NomeTecnica::Embaralhamento => true,
+            NomeTecnica::Ruido | NomeTecnica::Temperar => tipo != Tipo::Texto,
+            NomeTecnica::Substituicao
+            | NomeTecnica::CifraReversivel
+            | NomeTecnica::CifraIrreversivel => matches!(tipo, Tipo::Texto | Tipo::Inteiro),
+        }
+    }
+
     pub fn nome(self) -> &'static str {
         match self {
             NomeTecnica::Redacao => "redação",
