@@ -20,6 +20,10 @@ toml = "=1.2.3"
 # Segredos apagados da memória após o uso (D17, D47).
 zeroize = "=1.9.2"
 
+# Ícone e versão no .exe do Windows (issue #14, D57); já usada pelo GPUI.
+[build-dependencies]
+embed-resource = "=3.0.12"
+
 # Área de transferência fora do histórico do Windows (D32): a chave copiada não fica
 # guardada no Win+V nem vai para a nuvem.
 [target.'cfg(windows)'.dependencies]

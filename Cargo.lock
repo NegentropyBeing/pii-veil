@@ -5812,6 +5812,7 @@ checksum = "5be167a7af36ee22fe3115051bc51f6e6c7054c9348e28deb4f49bd6f705a315"
 name = "pii-veil-app"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "gpui-kit",
  "pii-veil-nucleo",
  "serde",
@@ -5827,6 +5828,7 @@ version = "0.1.0"
 dependencies = [
  "assert_cmd",
  "clap",
+ "embed-resource",
  "pii-veil-nucleo",
  "rpassword",
  "tempfile",
