@@ -31,7 +31,7 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 
 ### 3b. Geradores fictícios
 
-- **D14 — Nomes:** o substituto preserva o número de partes (incluindo partículas como "da", "de"), a caixa, a presença ou ausência de acentos e o gênero do primeiro nome. Matrizes de primeiros nomes (com gênero) e sobrenomes brasileiros comuns, a partir de fontes públicas (ex.: IBGE).
+- **D14 — Nomes:** o substituto preserva o número de partes (incluindo partículas como "da", "de"), a caixa, a presença ou ausência de acentos e o gênero do primeiro nome. Matrizes de primeiros nomes (com gênero) e sobrenomes brasileiros comuns, a partir de fontes públicas (ex.: IBGE). O **número de letras não precisa ser preservado** ("ana" pode virar "bia" ou "amanda"): para nomes, a regra de comprimento de D3 não se aplica.
 - **D15 — CPF/CNPJ:** dígitos verificadores forçados a ficar **errados** — nunca gera um documento válido nem acerta um real. Pontuação, comprimento e vícios do original preservados (D3).
 
 ### 3c. Regras customizáveis
@@ -77,6 +77,10 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 - **D40 — Delimitador e codificação automáticos:** o delimitador (`,` `;` tab `|`) é detectado na primeira linha; arquivos que não são UTF-8 válido são tratados como **Windows-1252** (padrão do Excel em português) e gravados na mesma codificação.
 
 - **D41 — Toolchain e executável portátil:** Rust fixado em 1.100.1 por projeto (`rust-toolchain.toml`; o GPUI usa APIs estabilizadas nessa versão). Executáveis Windows embutem o runtime do C (`crt-static`), para rodar sem instalar o Visual C++ Redistributable.
+
+- **D42 — Fonte das matrizes de nomes:** listas de primeiros nomes (por gênero) e sobrenomes compiladas manualmente com nomes frequentes no Brasil, tendo como referência o ranking público do Censo 2010 do IBGE. Nenhum conjunto de dados de terceiros foi copiado (resolve o ponto em aberto de D14).
+- **D43 — Consistência por tabela em memória:** a substituição consistente usa, por grupo de colunas ligadas, uma tabela original → substituto que só existe durante a execução. Ela garante que originais distintos recebam substitutos distintos sempre que o espaço permite; quando não permite (ex.: nomes de uma palavra), a colisão é contada no relatório. A chave ignora caixa, acentos e espaços (nomes) e pontuação (CPF/CNPJ). Na receita: `substituto`, `consistente` (padrão: sim) e `grupo` (D37: mesmo substituto + mesmo grupo = colunas ligadas).
+- **D44 — CNPJ alfanumérico:** a validação e a geração de CNPJ aceitam o formato alfanumérico da Receita Federal (letras nas 12 primeiras posições; valor do caractere = ASCII − 48). Substitutos têm sempre dígitos verificadores errados (D15).
 
 ## Fatos técnicos levantados
 

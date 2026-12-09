@@ -37,6 +37,9 @@ pub struct RelatorioColuna {
     /// Valores que não puderam ser interpretados no tipo da coluna (vícios, como
     /// `31/02/2020` numa coluna de datas) e ficaram como estavam.
     pub ignorados: usize,
+    /// Substituição consistente: originais distintos que receberam um substituto já usado
+    /// (o espaço de substitutos era pequeno demais, ex.: nomes de uma só palavra).
+    pub colisoes: usize,
 }
 
 fn nome_arquivo(caminho: &std::path::Path) -> String {
@@ -106,6 +109,13 @@ impl Relatorio {
                     );
                 }
                 let _ = writeln!(md);
+                for c in a.colunas.iter().filter(|c| c.colisoes > 0) {
+                    let _ = writeln!(
+                        md,
+                        "Atenção: na coluna `{}`, {} valor(es) distinto(s) receberam um substituto já usado por outro — contagens de valores distintos podem diminuir.\n",
+                        c.nome, c.colisoes
+                    );
+                }
                 if a.colunas.iter().any(|c| c.ignorados > 0) {
                     let _ = writeln!(
                         md,

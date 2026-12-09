@@ -13,7 +13,7 @@ use crate::Erro;
 use crate::csv_bruto::{Campo, Documento, Troca};
 use crate::receita::Receita;
 use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
-use crate::tecnicas::{self, Resultado};
+use crate::tecnicas::{self, Contexto, Resultado};
 use crate::tipos;
 
 /// Sufixo do nome de saída quando nenhum nome é informado (D24).
@@ -84,10 +84,10 @@ pub fn executar(
         .unwrap_or_else(|| relatorio_padrao(&saidas[0]));
     validar_destinos(arquivos, &saidas, &caminho_relatorio, opcoes.sobrescrever)?;
 
-    let mut rng = match opcoes.semente {
+    let mut ctx = Contexto::new(match opcoes.semente {
         Some(semente) => StdRng::seed_from_u64(semente),
         None => rand::make_rng(),
-    };
+    });
     let mut preparados = Vec::with_capacity(arquivos.len());
     for (i, a) in arquivos.iter().enumerate() {
         preparados.push(preparar(
@@ -96,7 +96,7 @@ pub fn executar(
             &documentos[i],
             &cabecalhos[i],
             saidas[i].clone(),
-            &mut rng,
+            &mut ctx,
         )?);
     }
 
@@ -125,7 +125,7 @@ fn preparar(
     doc: &Documento,
     cabecalho: &[String],
     saida: PathBuf,
-    rng: &mut StdRng,
+    ctx: &mut Contexto,
 ) -> Result<(Vec<u8>, RelatorioArquivo), Erro> {
     let mut trocas = Vec::new();
     let mut colunas = Vec::new();
@@ -164,7 +164,7 @@ fn preparar(
             .tipo
             .unwrap_or_else(|| tipos::inferir(celulas.iter().filter_map(|c| c.2.as_deref())));
         let valores: Vec<Option<String>> = celulas.iter().map(|c| c.2.clone()).collect();
-        let resultados = tecnicas::transformar(cfg, tipo, doc.delimitador, &valores, rng)?;
+        let resultados = tecnicas::transformar(cfg, tipo, doc.delimitador, &valores, ctx)?;
 
         let (mut tratados, mut nulos, mut ignorados) = (0, 0, 0);
         for ((ri, campo, valor), resultado) in celulas.iter().zip(resultados) {
@@ -200,6 +200,7 @@ fn preparar(
             tratados,
             nulos,
             ignorados,
+            colisoes: ctx.colisoes,
         });
     }
 

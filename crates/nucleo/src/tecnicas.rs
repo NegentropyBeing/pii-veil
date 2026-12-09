@@ -5,14 +5,17 @@
 //! valores que não podem ser interpretados no tipo da coluna (vícios, como `31/02/2020`)
 //! ficam como estão e são contados no relatório.
 
+use std::collections::HashMap;
+
 use rand::RngExt;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
 
 use crate::receita::{
-    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, SubstituirPor, Truncar,
+    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, SubstituirPor, Substituto, Truncar,
 };
 use crate::redacao::redigir_texto;
+use crate::substituicao::{self, Tabela};
 use crate::tipos::{self, Tipo};
 use crate::{Erro, datas, numeros};
 
@@ -24,25 +27,46 @@ pub(crate) enum Resultado {
     Trocar(Option<String>),
 }
 
+/// Estado de uma execução: o sorteio e as tabelas de consistência dos grupos de
+/// colunas ligadas (D13, D37). Só existe em memória e é descartado ao fim.
+pub(crate) struct Contexto {
+    rng: StdRng,
+    tabelas: HashMap<(Substituto, String), Tabela>,
+    /// Colisões da última coluna transformada (originais distintos, mesmo substituto).
+    pub colisoes: usize,
+}
+
+impl Contexto {
+    pub(crate) fn new(rng: StdRng) -> Self {
+        Contexto {
+            rng,
+            tabelas: HashMap::new(),
+            colisoes: 0,
+        }
+    }
+}
+
 pub(crate) fn transformar(
     cfg: &ConfigColuna,
     tipo: Tipo,
     delimitador: u8,
     valores: &[Option<String>],
-    rng: &mut StdRng,
+    ctx: &mut Contexto,
 ) -> Result<Vec<Resultado>, Erro> {
     checar_parametros(cfg)?;
+    ctx.colisoes = 0;
     match cfg.tecnica {
         NomeTecnica::Redacao => redacao(cfg, tipo, delimitador, valores),
-        NomeTecnica::Embaralhamento => Ok(embaralhar(valores, rng)),
-        NomeTecnica::Ruido => ruido(cfg, tipo, valores, rng),
+        NomeTecnica::Embaralhamento => Ok(embaralhar(valores, &mut ctx.rng)),
+        NomeTecnica::Ruido => ruido(cfg, tipo, valores, &mut ctx.rng),
         NomeTecnica::Temperar => temperar(cfg, tipo, valores),
+        NomeTecnica::Substituicao => substituicao(cfg, tipo, valores, ctx),
     }
 }
 
 // ------------------------------------------------------------------ parâmetros
 
-fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 13] {
+fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 16] {
     [
         ("simbolo", cfg.simbolo.is_some()),
         ("substituir_por", cfg.substituir_por.is_some()),
@@ -57,6 +81,9 @@ fn definidos(cfg: &ConfigColuna) -> [(&'static str, bool); 13] {
         ("arredondamento", cfg.arredondamento.is_some()),
         ("truncar", cfg.truncar.is_some()),
         ("fator", cfg.fator.is_some()),
+        ("substituto", cfg.substituto.is_some()),
+        ("consistente", cfg.consistente.is_some()),
+        ("grupo", cfg.grupo.is_some()),
     ]
 }
 
@@ -72,6 +99,7 @@ fn checar_parametros(cfg: &ConfigColuna) -> Result<(), Erro> {
             "maximo",
         ],
         NomeTecnica::Temperar => &["forma", "multiplo", "arredondamento", "truncar", "fator"],
+        NomeTecnica::Substituicao => &["substituto", "consistente", "grupo"],
     };
     match definidos(cfg)
         .into_iter()
@@ -458,4 +486,57 @@ fn temperar(
             Ok(por_numero(valores, tipo, |x| x * f))
         }
     }
+}
+
+// ------------------------------------------------------------------ substituição (D6)
+
+fn substituicao(
+    cfg: &ConfigColuna,
+    tipo: Tipo,
+    valores: &[Option<String>],
+    ctx: &mut Contexto,
+) -> Result<Vec<Resultado>, Erro> {
+    let substituto = cfg.substituto.ok_or_else(|| Erro::ParametroObrigatorio {
+        coluna: cfg.nome.clone(),
+        parametro: "substituto (\"nome\", \"cpf\" ou \"cnpj\")",
+    })?;
+    if substituto == Substituto::Nome && tipo != Tipo::Texto {
+        return Err(Erro::ParametroNaoAplicavel {
+            coluna: cfg.nome.clone(),
+            parametro: "substituto = \"nome\"",
+            tipo,
+        });
+    }
+    if matches!(tipo, Tipo::Decimal | Tipo::Data) {
+        return Err(Erro::TecnicaIncompativel {
+            coluna: cfg.nome.clone(),
+            tecnica: cfg.tecnica.nome(),
+            tipo,
+        });
+    }
+    let consistente = cfg.consistente.unwrap_or(true);
+    if !consistente && cfg.grupo.is_some() {
+        return Err(invalido(
+            cfg,
+            "grupo",
+            "só se aplica com consistente = true",
+        ));
+    }
+    let inteiro = tipo == Tipo::Inteiro;
+    let Contexto {
+        rng,
+        tabelas,
+        colisoes,
+    } = ctx;
+    let mut tabela = consistente.then(|| {
+        tabelas
+            .entry((substituto, cfg.grupo.clone().unwrap_or_default()))
+            .or_default()
+    });
+    Ok(por_valor(valores, |v| {
+        let (novo, colidiu) =
+            substituicao::substituir(v, substituto, inteiro, tabela.as_deref_mut(), rng);
+        *colisoes += usize::from(colidiu);
+        Resultado::Trocar(Some(novo))
+    }))
 }

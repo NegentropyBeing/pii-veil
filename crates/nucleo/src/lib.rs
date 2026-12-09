@@ -14,10 +14,12 @@ mod documentos;
 mod erro;
 mod executar;
 mod inspecionar;
+mod nomes;
 mod numeros;
 mod receita;
 mod redacao;
 mod relatorio;
+mod substituicao;
 mod tecnicas;
 mod tipos;
 
@@ -27,8 +29,8 @@ pub use inspecionar::{
     Categoria, Inspecao, InspecaoArquivo, InspecaoColuna, Suspeita, inspecionar,
 };
 pub use receita::{
-    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, Receita, SubstituirPor, Truncar,
-    VERSAO_RECEITA,
+    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, Receita, SubstituirPor, Substituto,
+    Truncar, VERSAO_RECEITA,
 };
 pub use relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 pub use tipos::Tipo;

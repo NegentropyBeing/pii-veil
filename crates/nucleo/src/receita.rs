@@ -39,6 +39,12 @@ pub const VERSAO_RECEITA: u32 = 1;
 /// forma = "precisao"      # "precisao", "dispersao" ou "peso"
 /// multiplo = 5
 /// arredondamento = "abaixo"
+///
+/// [[colunas]]
+/// nome = "cpf"
+/// tecnica = "substituicao"
+/// substituto = "cpf"      # "nome", "cpf" ou "cnpj"
+/// consistente = true      # padrão
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,6 +104,19 @@ pub struct ConfigColuna {
     /// Temperar / dispersão ou peso: o fator aplicado.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fator: Option<f64>,
+
+    /// Substituição (D6): que tipo de valor fictício gerar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub substituto: Option<Substituto>,
+    /// Substituição (D13): o mesmo original vira sempre o mesmo substituto na execução
+    /// (padrão: sim).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consistente: Option<bool>,
+    /// Substituição (D37): colunas com o mesmo substituto e o mesmo grupo compartilham a
+    /// consistência, inclusive entre arquivos. Padrão: um grupo único por substituto
+    /// (colunas ligadas). Use nomes diferentes para desligar a ligação.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grupo: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -111,6 +130,8 @@ pub enum NomeTecnica {
     Ruido,
     /// D10/D21: ruído direcionado — reduzir precisão, reescalar dispersão, aplicar peso.
     Temperar,
+    /// D6: valor fictício e plausível, gerado por regras. Irreversível.
+    Substituicao,
 }
 
 impl NomeTecnica {
@@ -120,8 +141,20 @@ impl NomeTecnica {
             NomeTecnica::Embaralhamento => "embaralhamento entre linhas",
             NomeTecnica::Ruido => "injeção de ruído",
             NomeTecnica::Temperar => "temperar",
+            NomeTecnica::Substituicao => "substituição por lógicas",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Substituto {
+    /// Nome de pessoa (D14): partes, partículas, caixa, acentos e gênero preservados.
+    Nome,
+    /// CPF com dígitos verificadores sempre errados (D15).
+    Cpf,
+    /// CNPJ (numérico ou alfanumérico) com dígitos verificadores sempre errados (D15).
+    Cnpj,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
