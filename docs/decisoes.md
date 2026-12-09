@@ -27,6 +27,7 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 
 - **D13 — Consistência opcional:** interruptor "Consistente" por coluna. Ligado por padrão em D5 (cifragem irreversível) e D6 (substituição), valendo dentro da execução; desligado, cada ocorrência recebe substituto independente. Em D4 (cifragem reversível) é inerente e não pode ser desligado. Tooltip explica a troca (preserva contagens/joins × expõe frequências).
 - **D22 — Vários arquivos por execução:** uma execução pode tratar vários arquivos, com a mesma chave e consistência entre eles.
+- **D37 — Colunas ligadas entre arquivos:** colunas com a mesma técnica e o mesmo tipo de substituto (ex.: `cpf` em um arquivo e `cpf_paciente` em outro) compartilham a consistência automaticamente — o mesmo valor vira o mesmo substituto. A etapa Configurar mostra "ligada a: `arquivo › coluna`", com opção de desligar a ligação. Na cifragem, a sub-chave é derivada por **grupo de colunas ligadas**, não por coluna individual (refina D18).
 
 ### 3b. Geradores fictícios
 
@@ -40,7 +41,7 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 ### 3d. Chaves
 
 - **D17 — Origem da chave:** duas opções. (a) Padrão: o app gera uma chave aleatória longa e a mostra uma única vez. (b) Opcional: o usuário digita uma senha e a chave é derivada com Argon2id, com aviso exigindo senha longa.
-- **D18 — Escopo da chave:** uma única chave por execução; sub-chaves por coluna derivadas internamente.
+- **D18 — Escopo da chave:** uma única chave por execução; sub-chaves derivadas internamente por coluna — ou por grupo de colunas ligadas entre arquivos (D37).
 - **D19 — Campos curtos:** a cifragem reversível (FF1) é bloqueada em colunas com menos de **1 milhão de valores possíveis** (domínio mínimo exigido pelo rascunho NIST SP 800-38G Rev.1), com explicação na interface e sugestão de outra técnica. A coluna inteira só é bloqueada se a maioria dos valores estiver abaixo do limite.
 - **D35 — Valores curtos em coluna cifrável:** quando a coluna passa no limite mas alguns valores são curtos demais (ex.: "Ana" = 26³ ≈ 17 mil possibilidades), o usuário escolhe por coluna, com tooltip explicativo: **(padrão) cifrar mesmo assim**, com o relatório contando quantos ficaram fracos; ou **redigir os curtos**, que então não poderão ser revertidos, com o relatório contando quantos.
 
@@ -57,6 +58,7 @@ Registro das decisões tomadas a partir de `proposta.md`. Cada decisão tem um c
 - **D26 — Tema escuro:** a interface tem modo noturno ("Night Mode").
 - **D29 — Tema na prática:** na primeira abertura segue o tema do Windows; botão para trocar manualmente; escolha salva.
 - **D30 — Idioma inicial:** idioma do Windows (português ou inglês; outros → inglês), com seletor nas configurações. Receita e relatório saem no idioma escolhido.
+- **D36 — Layout escolhido: assistente passo a passo** (variante A do protótipo, branch `prototype/interface`). Etapas numeradas Abrir → Prévia → Configurar → Executar → Relatório, com Voltar/Avançar e etapas futuras bloqueadas até as anteriores estarem completas; Configurar lista as colunas tratadas em blocos expansíveis, cada um com técnica, parâmetros e "antes → depois"; Reverter é um modo separado, alternado no topo. **Aprovado como está** (fecha a issue #2).
 - **D27 — Protótipo:** protótipo HTML clicável das 5 telas + modo Reverter, com dados fictícios, aprovado antes do desenvolvimento e depois traduzido para GPUI.
 
 ## 5. Infraestrutura
