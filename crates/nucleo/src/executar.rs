@@ -6,12 +6,15 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use rand::SeedableRng;
+use rand::rngs::StdRng;
+
 use crate::Erro;
 use crate::csv_bruto::{Campo, Documento, Troca};
-use crate::receita::{ConfigColuna, NomeTecnica, Receita, SubstituirPor};
-use crate::redacao::redigir_texto;
+use crate::receita::Receita;
 use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
-use crate::tipos::{self, Tipo};
+use crate::tecnicas::{self, Resultado};
+use crate::tipos;
 
 /// Sufixo do nome de saída quando nenhum nome é informado (D24).
 pub const SUFIXO_PADRAO: &str = "_tratado";
@@ -47,6 +50,9 @@ pub struct Opcoes {
     pub relatorio: Option<PathBuf>,
     /// Permite substituir saídas que já existem. Os originais nunca são sobrescritos.
     pub sobrescrever: bool,
+    /// Semente do sorteio (embaralhamento, ruído). Só para testes e reprodutibilidade:
+    /// sem ela, o sorteio usa entropia do sistema e não pode ser repetido.
+    pub semente: Option<u64>,
 }
 
 /// Aplica a receita aos arquivos, grava as saídas e o relatório, e devolve o relatório.
@@ -78,6 +84,10 @@ pub fn executar(
         .unwrap_or_else(|| relatorio_padrao(&saidas[0]));
     validar_destinos(arquivos, &saidas, &caminho_relatorio, opcoes.sobrescrever)?;
 
+    let mut rng = match opcoes.semente {
+        Some(semente) => StdRng::seed_from_u64(semente),
+        None => rand::make_rng(),
+    };
     let mut preparados = Vec::with_capacity(arquivos.len());
     for (i, a) in arquivos.iter().enumerate() {
         preparados.push(preparar(
@@ -86,6 +96,7 @@ pub fn executar(
             &documentos[i],
             &cabecalhos[i],
             saidas[i].clone(),
+            &mut rng,
         )?);
     }
 
@@ -114,6 +125,7 @@ fn preparar(
     doc: &Documento,
     cabecalho: &[String],
     saida: PathBuf,
+    rng: &mut StdRng,
 ) -> Result<(Vec<u8>, RelatorioArquivo), Erro> {
     let mut trocas = Vec::new();
     let mut colunas = Vec::new();
@@ -151,15 +163,22 @@ fn preparar(
         let tipo = cfg
             .tipo
             .unwrap_or_else(|| tipos::inferir(celulas.iter().filter_map(|c| c.2.as_deref())));
-        let regra = Regra::de(cfg, tipo, doc, &celulas)?;
+        let valores: Vec<Option<String>> = celulas.iter().map(|c| c.2.clone()).collect();
+        let resultados = tecnicas::transformar(cfg, tipo, doc.delimitador, &valores, rng)?;
 
-        let (mut tratados, mut nulos) = (0, 0);
-        for (ri, campo, valor) in &celulas {
-            let Some(valor) = valor else {
-                nulos += 1;
-                continue;
+        let (mut tratados, mut nulos, mut ignorados) = (0, 0, 0);
+        for ((ri, campo, valor), resultado) in celulas.iter().zip(resultados) {
+            let novo = match resultado {
+                Resultado::Manter if valor.is_none() => {
+                    nulos += 1;
+                    continue;
+                }
+                Resultado::Manter => {
+                    ignorados += 1;
+                    continue;
+                }
+                Resultado::Trocar(novo) => novo,
             };
-            let novo = regra.aplicar(valor);
             let bytes =
                 doc.codificar(novo.as_deref(), campo)
                     .ok_or_else(|| Erro::NaoRepresentavel {
@@ -180,6 +199,7 @@ fn preparar(
             tecnica: cfg.tecnica,
             tratados,
             nulos,
+            ignorados,
         });
     }
 
@@ -193,113 +213,6 @@ fn preparar(
         ausentes,
     };
     Ok((doc.reescrever(trocas), info))
-}
-
-/// O que fazer com cada valor não nulo de uma coluna.
-enum Regra {
-    /// Redação de texto com este símbolo.
-    Texto(char),
-    /// Valor fixo (números e datas).
-    Fixo(String),
-    /// Vira nulo (números e datas).
-    Nulo,
-}
-
-impl Regra {
-    fn de(
-        cfg: &ConfigColuna,
-        tipo: Tipo,
-        doc: &Documento,
-        celulas: &[(usize, &Campo, Option<String>)],
-    ) -> Result<Regra, Erro> {
-        let nao_aplicavel = |parametro| Erro::ParametroNaoAplicavel {
-            coluna: cfg.nome.clone(),
-            parametro,
-            tipo,
-        };
-        match cfg.tecnica {
-            NomeTecnica::Redacao if tipo == Tipo::Texto => {
-                if cfg.substituir_por.is_some() {
-                    return Err(nao_aplicavel("substituir_por"));
-                }
-                if cfg.valor_fixo.is_some() {
-                    return Err(nao_aplicavel("valor_fixo"));
-                }
-                let texto = cfg.simbolo.as_deref().unwrap_or("*");
-                let mut chars = texto.chars();
-                match (chars.next(), chars.next()) {
-                    (Some(c), None)
-                        if !c.is_control()
-                            && !c.is_whitespace()
-                            && c != '"'
-                            && c != doc.delimitador as char =>
-                    {
-                        Ok(Regra::Texto(c))
-                    }
-                    _ => Err(Erro::SimboloInvalido {
-                        coluna: cfg.nome.clone(),
-                    }),
-                }
-            }
-            NomeTecnica::Redacao => {
-                if cfg.simbolo.is_some() {
-                    return Err(nao_aplicavel("simbolo"));
-                }
-                match cfg.substituir_por.unwrap_or_default() {
-                    SubstituirPor::Nulo => {
-                        if cfg.valor_fixo.is_some() {
-                            return Err(Erro::Receita(format!(
-                                "coluna \"{}\": valor_fixo só se aplica com substituir_por = \"fixo\"",
-                                cfg.nome
-                            )));
-                        }
-                        Ok(Regra::Nulo)
-                    }
-                    SubstituirPor::Fixo => {
-                        let valor = cfg
-                            .valor_fixo
-                            .clone()
-                            .unwrap_or_else(|| valor_fixo_padrao(tipo, celulas));
-                        if !tipos::compativel(&valor, tipo) {
-                            return Err(Erro::ValorFixoInvalido {
-                                coluna: cfg.nome.clone(),
-                                tipo,
-                            });
-                        }
-                        Ok(Regra::Fixo(valor))
-                    }
-                }
-            }
-        }
-    }
-
-    fn aplicar(&self, valor: &str) -> Option<String> {
-        match self {
-            Regra::Texto(simbolo) => Some(redigir_texto(valor, *simbolo)),
-            Regra::Fixo(fixo) => Some(fixo.clone()),
-            Regra::Nulo => None,
-        }
-    }
-}
-
-/// `0` para números; para datas, 01/01/1900 no mesmo formato usado pela coluna.
-fn valor_fixo_padrao(tipo: Tipo, celulas: &[(usize, &Campo, Option<String>)]) -> String {
-    match tipo {
-        Tipo::Data => {
-            let formato_br = celulas
-                .iter()
-                .filter_map(|c| c.2.as_deref())
-                .next()
-                .is_some_and(|v| v.contains('/'));
-            if formato_br {
-                "01/01/1900"
-            } else {
-                "1900-01-01"
-            }
-            .to_string()
-        }
-        _ => "0".to_string(),
-    }
 }
 
 fn resolver_saida(a: &ArquivoEntrada, opcoes: &Opcoes) -> PathBuf {

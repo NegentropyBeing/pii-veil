@@ -8,14 +8,17 @@
 //! apenas nomes de arquivos, nomes de colunas e contagens.
 
 mod csv_bruto;
+mod datas;
 mod deteccao;
 mod documentos;
 mod erro;
 mod executar;
 mod inspecionar;
+mod numeros;
 mod receita;
 mod redacao;
 mod relatorio;
+mod tecnicas;
 mod tipos;
 
 pub use erro::Erro;
@@ -23,6 +26,9 @@ pub use executar::{ArquivoEntrada, Opcoes, executar};
 pub use inspecionar::{
     Categoria, Inspecao, InspecaoArquivo, InspecaoColuna, Suspeita, inspecionar,
 };
-pub use receita::{ConfigColuna, NomeTecnica, Receita, SubstituirPor, VERSAO_RECEITA};
+pub use receita::{
+    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, Receita, SubstituirPor, Truncar,
+    VERSAO_RECEITA,
+};
 pub use relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
 pub use tipos::Tipo;

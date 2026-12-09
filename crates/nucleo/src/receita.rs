@@ -26,6 +26,19 @@ pub const VERSAO_RECEITA: u32 = 1;
 /// nome = "salario"
 /// tecnica = "redacao"
 /// substituir_por = "nulo" # "fixo" (padrão) ou "nulo", para números e datas
+///
+/// [[colunas]]
+/// nome = "renda"
+/// tecnica = "ruido"
+/// percentual = 5          # ou absoluto = 100, ou desvio_padrao = 50
+/// minimo = 0
+///
+/// [[colunas]]
+/// nome = "idade"
+/// tecnica = "temperar"
+/// forma = "precisao"      # "precisao", "dispersao" ou "peso"
+/// multiplo = 5
+/// arredondamento = "abaixo"
 /// ```
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,6 +66,38 @@ pub struct ConfigColuna {
     /// Redação de número ou data com `substituir_por = "fixo"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub valor_fixo: Option<String>,
+
+    /// Ruído (D20): desvio máximo em % do valor (números).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percentual: Option<f64>,
+    /// Ruído (D20): desvio máximo absoluto (números) ou em dias (datas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub absoluto: Option<f64>,
+    /// Ruído (D20): desvio padrão de uma normal (números; dias para datas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desvio_padrao: Option<f64>,
+    /// Ruído: limite inferior opcional do resultado (números).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimo: Option<f64>,
+    /// Ruído: limite superior opcional do resultado (números).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximo: Option<f64>,
+
+    /// Temperar (D21): qual forma aplicar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forma: Option<FormaTemperar>,
+    /// Temperar / precisão (números): arredonda para múltiplos deste valor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiplo: Option<f64>,
+    /// Temperar / precisão (números): ao múltiplo mais próximo (padrão) ou abaixo (faixas).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arredondamento: Option<Arredondamento>,
+    /// Temperar / precisão (datas): trunca para o primeiro dia do mês ou do ano.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub truncar: Option<Truncar>,
+    /// Temperar / dispersão ou peso: o fator aplicado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fator: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,14 +105,50 @@ pub struct ConfigColuna {
 pub enum NomeTecnica {
     /// D8: letras e dígitos viram um símbolo fixo (texto); valor fixo ou nulo (número, data).
     Redacao,
+    /// D7: os valores da coluna são permutados entre as linhas; nulos ficam no lugar.
+    Embaralhamento,
+    /// D9/D20: desvio aleatório em números e datas.
+    Ruido,
+    /// D10/D21: ruído direcionado — reduzir precisão, reescalar dispersão, aplicar peso.
+    Temperar,
 }
 
 impl NomeTecnica {
     pub fn nome(self) -> &'static str {
         match self {
             NomeTecnica::Redacao => "redação",
+            NomeTecnica::Embaralhamento => "embaralhamento entre linhas",
+            NomeTecnica::Ruido => "injeção de ruído",
+            NomeTecnica::Temperar => "temperar",
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormaTemperar {
+    /// Arredondar números a múltiplos, ou truncar datas.
+    Precisao,
+    /// Aproximar (fator < 1) ou afastar (fator > 1) os valores da média.
+    Dispersao,
+    /// Multiplicar os valores por um fator.
+    Peso,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Arredondamento {
+    #[default]
+    Proximo,
+    /// Para baixo: agrupa em faixas representadas pelo limite inferior (ex.: 37 → 35).
+    Abaixo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Truncar {
+    Mes,
+    Ano,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]

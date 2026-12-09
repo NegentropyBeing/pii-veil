@@ -5299,6 +5299,7 @@ dependencies = [
  "csv",
  "encoding_rs",
  "proptest",
+ "rand 0.10.5",
  "serde",
  "tempfile",
  "thiserror 2.0.21",

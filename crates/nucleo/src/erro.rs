@@ -45,6 +45,33 @@ pub enum Erro {
         tipo: Tipo,
     },
 
+    #[error("coluna \"{coluna}\": a técnica {tecnica} não se aplica a colunas do tipo {t}", t = .tipo.nome())]
+    TecnicaIncompativel {
+        coluna: String,
+        tecnica: &'static str,
+        tipo: Tipo,
+    },
+
+    #[error("coluna \"{coluna}\": o parâmetro \"{parametro}\" não pertence à técnica {tecnica}")]
+    ParametroDeOutraTecnica {
+        coluna: String,
+        parametro: &'static str,
+        tecnica: &'static str,
+    },
+
+    #[error("coluna \"{coluna}\": falta o parâmetro {parametro}")]
+    ParametroObrigatorio {
+        coluna: String,
+        parametro: &'static str,
+    },
+
+    #[error("coluna \"{coluna}\": parâmetro \"{parametro}\" inválido: {motivo}")]
+    ParametroInvalido {
+        coluna: String,
+        parametro: &'static str,
+        motivo: &'static str,
+    },
+
     #[error(
         "coluna \"{coluna}\" em {arquivo}: o novo valor não pode ser representado na codificação {codificacao} do arquivo"
     )]

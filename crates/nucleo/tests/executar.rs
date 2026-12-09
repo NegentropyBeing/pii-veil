@@ -267,7 +267,10 @@ fn relatorio_conta_por_coluna_e_lista_colunas_ausentes() {
     assert_eq!(rel.arquivos[1].ausentes, vec!["nome".to_string()]);
 
     let md = fs::read_to_string(&rel.caminho).unwrap();
-    assert!(md.contains("| nome | texto | redação | 2 | 1 |"), "{md}");
+    assert!(
+        md.contains("| nome | texto | redação | 2 | 1 | 0 |"),
+        "{md}"
+    );
     assert!(md.contains("ausentes neste arquivo: `nome`"), "{md}");
 }
 

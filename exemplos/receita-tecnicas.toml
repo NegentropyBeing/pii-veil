@@ -1,0 +1,26 @@
+# Receita de exemplo: embaralhamento, ruído e temperar (D7, D9, D10). Uso:
+#   pii-veil executar --receita exemplos/receita-tecnicas.toml exemplos/pacientes.csv
+versao = 1
+
+[[colunas]]
+nome = "cidade"
+tecnica = "embaralhamento"      # cidades trocam de linha; a distribuição se mantém
+
+[[colunas]]
+nome = "salario"
+tecnica = "ruido"
+percentual = 5                  # ou absoluto = 100, ou desvio_padrao = 50
+minimo = 0
+
+[[colunas]]
+nome = "nascimento"
+tecnica = "temperar"
+forma = "precisao"
+truncar = "mes"                 # 14/03/1985 → 01/03/1985
+
+[[colunas]]
+nome = "id_paciente"
+tecnica = "temperar"
+forma = "precisao"
+multiplo = 10
+arredondamento = "abaixo"       # faixas de 10: 1004 → 1000
