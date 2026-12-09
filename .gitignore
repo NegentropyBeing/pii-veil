@@ -24,3 +24,6 @@ Thumbs.db
 .DS_Store
 .vscode/
 .idea/
+
+# Exceção: dados públicos de teste (sem PII)
+!crates/nucleo/tests/dados/**

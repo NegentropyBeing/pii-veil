@@ -114,6 +114,30 @@ pub enum Erro {
     SenhaVazia,
 
     #[error(
+        "{0}: formato não suportado (use CSV/TSV, Parquet ou planilhas .xlsx, .xlsm, .xlsb, .xls ou .ods)"
+    )]
+    FormatoNaoSuportado(PathBuf),
+
+    #[error(
+        "{0}: o arquivo parece ser uma página HTML/XML com extensão de planilha; abra no Excel e salve como .xlsx ou .csv"
+    )]
+    FormatoHtml(PathBuf),
+
+    #[error("{arquivo}: arquivo {formato} inválido ou corrompido")]
+    FormatoInvalido {
+        arquivo: PathBuf,
+        formato: &'static str,
+    },
+
+    #[error("coluna \"{coluna}\" em {arquivo}: o novo valor não cabe no tipo nativo da coluna")]
+    ValorForaDoTipo { coluna: String, arquivo: PathBuf },
+
+    #[error(
+        "coluna \"{coluna}\" em {arquivo}: o tipo desta coluna (composto) não pode ser tratado"
+    )]
+    ColunaNaoSuportada { coluna: String, arquivo: PathBuf },
+
+    #[error(
         "a receita não tem a seção [cifra]: use a receita gravada pelo pii-veil junto com o arquivo tratado"
     )]
     ReceitaSemCifra,

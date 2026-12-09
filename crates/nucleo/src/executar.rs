@@ -15,9 +15,9 @@ use zeroize::Zeroizing;
 
 use crate::Erro;
 use crate::cifra::{self, Mestra};
-use crate::csv_bruto::{Campo, Documento, Troca};
 use crate::receita::{CifraReceita, ModoChave, NomeTecnica, Receita};
 use crate::relatorio::{Relatorio, RelatorioArquivo, RelatorioColuna};
+use crate::tabela::{Arquivo, Mudanca};
 use crate::tecnicas::{self, Contexto, Resultado};
 use crate::tipos;
 
@@ -148,15 +148,17 @@ fn processar(
     // A chave é conferida antes de qualquer leitura ou gravação.
     let chave = resolver_chave(receita, &opcoes.segredo, modo, &mut rng)?;
 
-    let mut documentos = Vec::with_capacity(arquivos.len());
-    for a in arquivos {
-        let bytes = std::fs::read(&a.caminho).map_err(|e| Erro::io(&a.caminho, e))?;
-        documentos.push(Documento::ler(bytes));
-    }
-    let cabecalhos: Vec<Vec<String>> = documentos.iter().map(cabecalho).collect();
+    let lidos: Vec<Arquivo> = arquivos
+        .iter()
+        .map(|a| Arquivo::ler(&a.caminho))
+        .collect::<Result<_, _>>()?;
     if modo == Modo::Tratar {
         for coluna in &receita.colunas {
-            if !cabecalhos.iter().any(|c| c.contains(&coluna.nome)) {
+            let existe = lidos
+                .iter()
+                .flat_map(|l| &l.abas)
+                .any(|aba| aba.cabecalho.contains(&coluna.nome));
+            if !existe {
                 return Err(Erro::ColunaNaoEncontrada(coluna.nome.clone()));
             }
         }
@@ -164,7 +166,15 @@ fn processar(
 
     let saidas: Vec<PathBuf> = arquivos
         .iter()
-        .map(|a| resolver_saida(a, opcoes, modo))
+        .zip(&lidos)
+        .map(|(a, l)| {
+            let s = resolver_saida(a, opcoes, modo);
+            // Planilhas convertidas são gravadas como .xlsx (D49).
+            match l.extensao_saida {
+                Some(ext) => s.with_extension(ext),
+                None => s,
+            }
+        })
         .collect();
     let caminho_relatorio = opcoes
         .relatorio
@@ -186,8 +196,7 @@ fn processar(
         preparados.push(preparar(
             receita,
             &a.caminho,
-            &documentos[i],
-            &cabecalhos[i],
+            &lidos[i],
             saidas[i].clone(),
             &mut ctx,
             modo,
@@ -353,117 +362,113 @@ fn mestra_de_senha(senha: &str, cifra: &CifraReceita) -> Result<(Mestra, bool), 
     Ok((m, !cifra.verificador.is_empty()))
 }
 
-pub(crate) fn cabecalho(doc: &Documento) -> Vec<String> {
-    doc.registros
-        .first()
-        .map(|r| r.iter().map(|c| doc.valor(c).unwrap_or_default()).collect())
-        .unwrap_or_default()
-}
-
 fn preparar(
     receita: &Receita,
     entrada: &Path,
-    doc: &Documento,
-    cabecalho: &[String],
+    arquivo: &Arquivo,
     saida: PathBuf,
     ctx: &mut Contexto,
     modo: Modo,
 ) -> Result<(Vec<u8>, RelatorioArquivo), Erro> {
-    let mut trocas = Vec::new();
+    let mut mudancas = Vec::new();
     let mut colunas = Vec::new();
-    let mut ausentes = Vec::new();
     let mut nao_recuperaveis = Vec::new();
+    let mut encontradas = HashSet::new();
+    // Sem restrição de símbolo de redação fora do CSV.
+    let delimitador = arquivo.delimitador.unwrap_or(0);
 
-    for cfg in &receita.colunas {
-        let indices: Vec<usize> = cabecalho
-            .iter()
-            .enumerate()
-            .filter(|(_, n)| **n == cfg.nome)
-            .map(|(i, _)| i)
-            .collect();
-        let ci = match indices.as_slice() {
-            [] => {
-                ausentes.push(cfg.nome.clone());
+    for (ai, aba) in arquivo.abas.iter().enumerate() {
+        for cfg in &receita.colunas {
+            let indices: Vec<usize> = aba
+                .cabecalho
+                .iter()
+                .enumerate()
+                .filter(|(_, n)| **n == cfg.nome)
+                .map(|(i, _)| i)
+                .collect();
+            let ci = match indices.as_slice() {
+                [] => continue,
+                [ci] => *ci,
+                _ => {
+                    return Err(Erro::ColunaAmbigua {
+                        coluna: cfg.nome.clone(),
+                        arquivo: entrada.to_path_buf(),
+                    });
+                }
+            };
+            encontradas.insert(cfg.nome.as_str());
+            if modo == Modo::Reverter && cfg.tecnica != NomeTecnica::CifraReversivel {
+                nao_recuperaveis.push(cfg.nome.clone());
                 continue;
             }
-            [ci] => *ci,
-            _ => {
-                return Err(Erro::ColunaAmbigua {
+            if !aba.suportadas[ci] {
+                return Err(Erro::ColunaNaoSuportada {
                     coluna: cfg.nome.clone(),
                     arquivo: entrada.to_path_buf(),
                 });
             }
-        };
-        if modo == Modo::Reverter && cfg.tecnica != NomeTecnica::CifraReversivel {
-            nao_recuperaveis.push(cfg.nome.clone());
-            continue;
-        }
-
-        // Linhas irregulares (sem essa coluna) ficam como estão.
-        let celulas: Vec<(usize, &Campo, Option<String>)> = doc
-            .registros
-            .iter()
-            .enumerate()
-            .skip(1)
-            .filter_map(|(ri, r)| r.get(ci).map(|c| (ri, c, doc.valor(c))))
-            .collect();
-        let tipo = cfg
-            .tipo
-            .unwrap_or_else(|| tipos::inferir(celulas.iter().filter_map(|c| c.2.as_deref())));
-        let valores: Vec<Option<String>> = celulas.iter().map(|c| c.2.clone()).collect();
-        let resultados = tecnicas::transformar(cfg, tipo, doc.delimitador, &valores, ctx)?;
-
-        let (mut tratados, mut nulos, mut ignorados) = (0, 0, 0);
-        for ((ri, campo, valor), resultado) in celulas.iter().zip(resultados) {
-            let novo = match resultado {
-                Resultado::Manter if valor.is_none() => {
-                    nulos += 1;
-                    continue;
-                }
-                Resultado::Manter => {
-                    ignorados += 1;
-                    continue;
-                }
-                Resultado::Trocar(novo) => novo,
-            };
-            let bytes =
-                doc.codificar(novo.as_deref(), campo)
-                    .ok_or_else(|| Erro::NaoRepresentavel {
-                        coluna: cfg.nome.clone(),
-                        arquivo: entrada.to_path_buf(),
-                        codificacao: doc.codificacao.nome(),
-                    })?;
-            trocas.push(Troca {
-                registro: *ri,
-                campo: ci,
-                bytes,
+            let celulas = &aba.colunas[ci];
+            let tipo = cfg.tipo.or(aba.tipos[ci]).unwrap_or_else(|| {
+                tipos::inferir(celulas.iter().filter_map(|c| c.valor.as_deref()))
             });
-            tratados += 1;
-        }
-        colunas.push(RelatorioColuna {
-            nome: cfg.nome.clone(),
-            tipo,
-            tecnica: cfg.tecnica,
-            tratados,
-            nulos,
-            ignorados,
-            colisoes: ctx.colisoes,
-            curtos: ctx.curtos,
-            curtos_redigidos: cfg.valores_curtos == Some(crate::receita::ValoresCurtos::Redigir),
-        });
-    }
+            let valores: Vec<Option<String>> = celulas.iter().map(|c| c.valor.clone()).collect();
+            let resultados = tecnicas::transformar(cfg, tipo, delimitador, &valores, ctx)?;
 
+            let (mut tratados, mut nulos, mut ignorados) = (0, 0, 0);
+            for (celula, resultado) in celulas.iter().zip(resultados) {
+                match resultado {
+                    Resultado::Manter if celula.valor.is_none() => nulos += 1,
+                    Resultado::Manter => ignorados += 1,
+                    Resultado::Trocar(valor) => {
+                        mudancas.push(Mudanca {
+                            aba: ai,
+                            coluna: ci,
+                            linha: celula.linha,
+                            valor,
+                        });
+                        tratados += 1;
+                    }
+                }
+            }
+            colunas.push(RelatorioColuna {
+                nome: cfg.nome.clone(),
+                aba: aba.nome.clone(),
+                tipo,
+                tecnica: cfg.tecnica,
+                tratados,
+                nulos,
+                ignorados,
+                colisoes: ctx.colisoes,
+                curtos: ctx.curtos,
+                curtos_redigidos: cfg.valores_curtos
+                    == Some(crate::receita::ValoresCurtos::Redigir),
+            });
+        }
+    }
+    let ausentes = receita
+        .colunas
+        .iter()
+        .map(|c| c.nome.clone())
+        .filter(|n| !encontradas.contains(n.as_str()))
+        .collect();
+
+    let bytes = arquivo.gravar(&mudancas, entrada)?;
     let info = RelatorioArquivo {
         entrada: entrada.to_path_buf(),
         saida,
-        codificacao: doc.codificacao.nome(),
-        delimitador: doc.delimitador as char,
-        registros: doc.registros.len().saturating_sub(1),
+        codificacao: arquivo.codificacao,
+        delimitador: arquivo.delimitador.map(char::from),
+        perdas: if mudancas.is_empty() {
+            Vec::new()
+        } else {
+            arquivo.perdas.clone()
+        },
+        registros: arquivo.registros(),
         colunas,
         ausentes,
         nao_recuperaveis,
     };
-    Ok((doc.reescrever(trocas), info))
+    Ok((bytes, info))
 }
 
 fn resolver_saida(a: &ArquivoEntrada, opcoes: &Opcoes, modo: Modo) -> PathBuf {

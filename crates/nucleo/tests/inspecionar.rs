@@ -35,7 +35,7 @@ fn arquivo_de_exemplo_tem_tipos_e_suspeitas_esperados() {
     let a = &i.arquivos[0];
     assert_eq!(
         (a.codificacao, a.delimitador, a.registros),
-        ("UTF-8", ';', 6)
+        ("UTF-8", Some(';'), 6)
     );
 
     let esperado: [(&str, Tipo, Option<Categoria>); 9] = [
@@ -157,13 +157,13 @@ fn varios_arquivos_e_windows_1252() {
     assert_eq!(i.arquivos.len(), 2);
     assert_eq!(
         (i.arquivos[0].codificacao, i.arquivos[0].delimitador),
-        ("Windows-1252", ';')
+        ("Windows-1252", Some(';'))
     );
     assert_eq!(
         i.arquivos[0].colunas[0].suspeita.map(|s| s.categoria),
         Some(Categoria::NomePessoa)
     );
-    assert_eq!(i.arquivos[1].delimitador, '\t');
+    assert_eq!(i.arquivos[1].delimitador, Some('\t'));
     assert_eq!(
         i.arquivos[1].colunas[0].suspeita.map(|s| s.categoria),
         Some(Categoria::Cpf)

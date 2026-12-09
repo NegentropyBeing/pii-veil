@@ -5,8 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::csv_bruto::{Codificacao, Documento};
-use crate::executar::cabecalho;
+use crate::tabela::{Aba, Arquivo};
 use crate::tipos::{self, Tipo};
 use crate::{Erro, cifra, deteccao, mascara};
 
@@ -22,7 +21,10 @@ pub struct Inspecao {
 pub struct InspecaoArquivo {
     pub caminho: PathBuf,
     pub codificacao: &'static str,
-    pub delimitador: char,
+    /// Delimitador do CSV/TSV (`None` em Parquet e XLSX).
+    pub delimitador: Option<char>,
+    /// XLSX: o que se perderá se o arquivo for regravado (D12).
+    pub perdas: Vec<String>,
     /// Registros de dados (sem o cabeçalho).
     pub registros: usize,
     pub colunas: Vec<InspecaoColuna>,
@@ -31,6 +33,8 @@ pub struct InspecaoArquivo {
 #[derive(Debug, Clone, PartialEq)]
 pub struct InspecaoColuna {
     pub nome: String,
+    /// Aba (XLSX).
+    pub aba: Option<String>,
     /// Tipo inferido — o mesmo que Executar usaria sem `tipo` na receita.
     pub tipo: Tipo,
     pub nulos: usize,
@@ -91,35 +95,30 @@ pub fn inspecionar(caminhos: &[PathBuf]) -> Result<Inspecao, Erro> {
     }
     let mut arquivos = Vec::with_capacity(caminhos.len());
     for caminho in caminhos {
-        let bytes = std::fs::read(caminho).map_err(|e| Erro::io(caminho, e))?;
-        let doc = Documento::ler(bytes);
+        let arquivo = Arquivo::ler(caminho)?;
         arquivos.push(InspecaoArquivo {
             caminho: caminho.clone(),
-            codificacao: Codificacao::nome(doc.codificacao),
-            delimitador: doc.delimitador as char,
-            registros: doc.registros.len().saturating_sub(1),
-            colunas: inspecionar_colunas(&doc),
+            codificacao: arquivo.codificacao,
+            delimitador: arquivo.delimitador.map(char::from),
+            perdas: arquivo.perdas.clone(),
+            registros: arquivo.registros(),
+            colunas: arquivo.abas.iter().flat_map(inspecionar_colunas).collect(),
         });
     }
     Ok(Inspecao { arquivos })
 }
 
-fn inspecionar_colunas(doc: &Documento) -> Vec<InspecaoColuna> {
-    cabecalho(doc)
-        .into_iter()
+fn inspecionar_colunas(aba: &Aba) -> Vec<InspecaoColuna> {
+    aba.cabecalho
+        .iter()
         .enumerate()
         .map(|(ci, nome)| {
-            let valores: Vec<Option<String>> = doc
-                .registros
-                .iter()
-                .skip(1)
-                .filter_map(|r| r.get(ci).map(|c| doc.valor(c)))
-                .collect();
-            let presentes: Vec<&str> = valores.iter().filter_map(Option::as_deref).collect();
-            let tipo = tipos::inferir(presentes.iter().copied());
+            let celulas = &aba.colunas[ci];
+            let presentes: Vec<&str> = celulas.iter().filter_map(|c| c.valor.as_deref()).collect();
+            let tipo = aba.tipos[ci].unwrap_or_else(|| tipos::inferir(presentes.iter().copied()));
             let amostra = &presentes[..presentes.len().min(AMOSTRA)];
             InspecaoColuna {
-                suspeita: suspeita(&nome, amostra, tipo),
+                suspeita: suspeita(nome, amostra, tipo),
                 cifra_reversivel_bloqueada: matches!(tipo, Tipo::Texto | Tipo::Inteiro)
                     && presentes
                         .iter()
@@ -130,8 +129,9 @@ fn inspecionar_colunas(doc: &Documento) -> Vec<InspecaoColuna> {
                 mascara_sugerida: (tipo == Tipo::Texto)
                     .then(|| mascara::sugerir(amostra))
                     .flatten(),
-                nulos: valores.len() - presentes.len(),
-                nome,
+                nulos: celulas.len() - presentes.len(),
+                nome: nome.clone(),
+                aba: aba.nome.clone(),
                 tipo,
             }
         })
