@@ -6,6 +6,7 @@ O pii-veil é um aplicativo para Windows, com interface gráfica e linha de coma
 
 - **Tudo roda na sua máquina.** Nenhum dado sai do computador.
 - **O original nunca é alterado.** O resultado é sempre um arquivo novo.
+- **Os cruzamentos continuam funcionando.** O mesmo CPF ou o mesmo nome vira o mesmo substituto em todas as tabelas tratadas juntas, então joins e contagens se mantêm (veja [Manter cruzamentos entre tabelas](#manter-cruzamentos-entre-tabelas)).
 - **Nada vaza pelos lados.** Relatórios, mensagens de erro e logs nunca contêm valores dos dados, só nomes de colunas e contagens.
 
 ---
@@ -199,6 +200,40 @@ A consistência vale entre **colunas ligadas**, inclusive em arquivos diferentes
 | Redação, embaralhamento, ruído, temperar | Não se aplica | — |
 
 **O custo da consistência:** ela preserva a frequência de cada valor. Se um paciente aparece 40 vezes, o substituto dele também aparece 40 vezes. Com `consistente = false`, cada ocorrência recebe um substituto independente: é mais seguro, mas contagens e cruzamentos deixam de funcionar.
+
+#### Manter cruzamentos entre tabelas
+
+Para que os arquivos tratados continuem cruzáveis entre si, com o mesmo paciente com o mesmo nome fictício e o mesmo CPF fictício em todas as tabelas, **trate todos os arquivos numa única execução**: abra-os juntos na interface ou passe-os juntos na linha de comando.
+
+```powershell
+pii-veil executar --receita exemplos\receita-substituicao.toml exemplos\pacientes.csv exemplos\exames.csv
+```
+
+| Arquivo › coluna | Antes | Depois (ilustrativo) |
+|---|---|---|
+| `pacientes.csv` › `cpf` | `123.456.789-09` | `432.617.638-37` |
+| `exames.csv` › `cpf_paciente` | `123.456.789-09` | `432.617.638-37` |
+| `pacientes.csv` › `cpf` | `98765432100` | `80878676957` |
+| `exames.csv` › `cpf_paciente` | `98765432100` | `80878676957` |
+
+O mesmo CPF original recebe os mesmos dígitos nas duas tabelas (e, se um arquivo o escreve com pontuação e o outro sem, cada um mantém a sua forma), e um `JOIN` pelo CPF tratado dá o mesmo resultado que daria nos originais. O mesmo vale para os nomes e para a `matricula`, que existe nos dois arquivos.
+
+**Até onde vai a consistência:**
+
+| Técnica | Na mesma execução (todos os arquivos) | Entre execuções diferentes |
+|---|---|---|
+| Substituição | ✅ | ❌ A tabela original → substituto é descartada no fim; a próxima execução sorteia outros substitutos |
+| Cifragem reversível | ✅ | ✅ Com a **mesma chave** (`--chave`) ou a **mesma senha** com a receita gravada da execução anterior (veja [Chaves](#chaves)) |
+| Cifragem irreversível | ✅ | ❌ A chave é aleatória e descartada |
+
+Assim:
+- **Os arquivos chegam juntos:** use qualquer técnica consistente numa execução só.
+- **Os arquivos chegam em momentos diferentes** (uma carga nova todo mês, por exemplo): use cifragem reversível e reaproveite a chave ou a senha. Os valores saem com o mesmo formato do original, mas cifrados, e não como nomes ou CPFs fictícios. Guarde a chave com cuidado: quem a tem recupera os originais.
+
+**Cuidados:**
+- **A consistência é pelo valor, não pela pessoa.** Dois homônimos recebem o mesmo nome fictício, e uma pessoa escrita de dois jeitos (`Maria Souza` e `Maria de Souza`) recebe dois. Para ligar registros, prefira um identificador (CPF, matrícula) ao nome.
+- **Colunas ligadas precisam do mesmo substituto** (e, com máscara, da mesma máscara). Um `grupo` diferente separa a ligação de propósito: no exemplo, `medico` usa `grupo = "medicos"`, e uma pessoa que é médica e paciente recebe nomes diferentes em cada papel.
+- **O relatório conta as colisões.** Se o espaço de substitutos é pequeno, originais diferentes podem receber o mesmo substituto (veja [Substitutos distintos](#substitutos-distintos-para-originais-distintos)), e o cruzamento pode juntar registros que não deveriam se juntar.
 
 ---
 
