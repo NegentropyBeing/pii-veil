@@ -94,58 +94,99 @@ fn cnpj_valido(v: &str) -> bool {
 
 // ------------------------------------------------------------------ nomes
 
+/// Partículas só aparecem nestas combinações naturais (D59).
+const COMBINACOES: &[(&str, &[&str])] = &[
+    ("da", &["silva", "costa", "rocha", "cunha", "fonseca"]),
+    ("das", &["neves"]),
+    (
+        "de",
+        &[
+            "souza", "oliveira", "almeida", "carvalho", "moraes", "freitas", "lima", "assis",
+            "andrade", "melo", "castro", "barros", "moura",
+        ],
+    ),
+    ("do", &["nascimento", "prado", "amaral", "vale"]),
+    ("dos", &["santos"]),
+];
+
+fn particula(palavra: &str) -> Option<&'static [&'static str]> {
+    let p = palavra.to_lowercase();
+    COMBINACOES.iter().find(|(x, _)| *x == p).map(|(_, s)| *s)
+}
+
+/// Palavras do nome gerado, sem título e sem partículas.
+fn palavras_do_nome(nome: &str) -> Vec<String> {
+    nome.split_whitespace()
+        .filter(|w| particula(w).is_none() && !w.ends_with('.'))
+        .map(str::to_string)
+        .collect()
+}
+
 #[test]
-fn nomes_preservam_partes_particulas_caixa_e_espacos() {
-    let entrada = "nome\n\
-                   Maria da Silva Souza\n\
-                   JOÃO PEREIRA\n\
-                   ana\n\
-                   \"José  Carlos de Oliveira\"\n\
-                   Dr. Paulo Mendes\n\
-                   dra. helena souza\n\
-                   \"Silva, Ana\"\n\
-                   Ana-Maria Lima\n";
+fn nomes_sao_provaveis_com_particulas_naturais() {
+    let mut entrada = String::from(
+        "nome\n\
+         CECILIA DE TOURINHO FOGACA\n\
+         Nelson da Fernandes Rocha\n\
+         JOÃO PEREIRA\n\
+         ana\n\
+         Dr. Paulo Mendes\n\
+         dra. helena souza\n",
+    );
+    for i in 0..200 {
+        entrada.push_str(&format!("Fulano{i} de Beltrano{i} da Sicrano{i}\n"));
+    }
     let (saidas, _) = rodar(
-        &[("d.csv", entrada)],
+        &[("d.csv", &entrada)],
         &coluna_toml("nome", "substituto = \"nome\"\n"),
     )
     .unwrap();
     let novos = linhas(&saidas[0]);
-    let originais = linhas(entrada);
+    let originais = linhas(&entrada);
+    assert_eq!(novos.len(), originais.len());
 
+    let mut com_particula = 0;
+    let mut com_dois_sobrenomes = 0;
     for (o, n) in originais.iter().zip(&novos) {
         assert_ne!(o, n, "{o} deveria mudar");
-        let palavras = |s: &str| s.split([' ', '-']).count();
-        assert_eq!(palavras(o), palavras(n), "{o} → {n}");
+        let ws: Vec<&str> = n.split_whitespace().collect();
+        for (k, w) in ws.iter().enumerate() {
+            if let Some(sobrenomes) = particula(w) {
+                com_particula += 1;
+                assert!(k > 0 && k + 1 < ws.len(), "{o} → {n}");
+                let seguinte = sem_acentos_minusculo(ws[k + 1]);
+                assert!(sobrenomes.contains(&seguinte.as_str()), "{o} → {n}");
+            }
+        }
+        let partes = palavras_do_nome(n).len();
+        if palavras_do_nome(o).len() == 1 {
+            assert_eq!(partes, 1, "{o} → {n}");
+        } else {
+            assert!((2..=3).contains(&partes), "{o} → {n}");
+            com_dois_sobrenomes += usize::from(partes == 3);
+        }
     }
-    let p: Vec<Vec<&str>> = novos.iter().map(|n| n.split(' ').collect()).collect();
-    assert_eq!(p[0][1], "da");
+    assert!(com_particula > 0 && com_dois_sobrenomes > 0);
+
+    let letras = |s: &str| s.chars().filter(|c| c.is_alphabetic()).collect::<String>();
     assert!(
-        novos[1]
-            .chars()
-            .filter(|c| c.is_alphabetic())
-            .all(char::is_uppercase),
+        letras(&novos[0]).chars().all(char::is_uppercase),
         "{}",
-        novos[1]
+        novos[0]
     );
-    assert!(novos[2].chars().all(char::is_lowercase), "{}", novos[2]);
+    assert!(novos[0].is_ascii(), "{}", novos[0]);
     assert!(
-        novos[3].starts_with('"') && novos[3].contains("  ") && novos[3].contains(" de "),
+        letras(&novos[2]).chars().all(char::is_uppercase),
         "{}",
-        novos[3]
+        novos[2]
     );
+    assert!(novos[3].chars().all(char::is_lowercase), "{}", novos[3]);
     assert!(novos[4].starts_with("Dr. "), "{}", novos[4]);
     assert!(
         novos[5].starts_with("dra. ") && novos[5].chars().all(|c| !c.is_uppercase()),
         "{}",
         novos[5]
     );
-    assert!(
-        novos[6].starts_with('"') && novos[6].contains(", "),
-        "{}",
-        novos[6]
-    );
-    assert!(novos[7].contains('-'), "{}", novos[7]);
 }
 
 #[test]

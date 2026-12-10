@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use crate::executar::ChaveGerada;
-use crate::{NomeTecnica, Tipo};
+use crate::{CifraReceita, Idioma, NomeTecnica, Perda, Tipo, textos};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Relatorio {
@@ -17,8 +17,14 @@ pub struct Relatorio {
     /// Executar com chave gerada: a chave, para o usuário guardar. Nunca vai para o
     /// Markdown nem para nenhum arquivo (D17).
     pub chave_gerada: Option<ChaveGerada>,
+    /// Executar com cifragem reversível: a seção `[cifra]` gravada na receita usada (modo,
+    /// verificador, sal e parâmetros — nunca a chave nem a senha), para quem salvar a
+    /// receita de novo poder reverter com ela.
+    pub cifra: Option<CifraReceita>,
     /// Relatório de uma reversão.
     pub reversao: bool,
+    /// Idioma do Markdown (D30).
+    pub idioma: Idioma,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +35,7 @@ pub struct RelatorioArquivo {
     /// Delimitador do CSV/TSV (`None` em Parquet e XLSX).
     pub delimitador: Option<char>,
     /// XLSX regravado: o que se perdeu (D12). Vazio quando o arquivo foi copiado intacto.
-    pub perdas: Vec<String>,
+    pub perdas: Vec<Perda>,
     /// Registros de dados (sem o cabeçalho).
     pub registros: usize,
     pub colunas: Vec<RelatorioColuna>,
@@ -72,32 +78,41 @@ fn celula(texto: &str) -> String {
     texto.replace('|', "\\|")
 }
 
-fn delimitador(c: Option<char>) -> &'static str {
-    let Some(c) = c else {
-        return "nenhum";
+fn delimitador(c: Option<char>, i: Idioma) -> &'static str {
+    let chave = match c {
+        None => "delimitador_nenhum",
+        Some(',') => "delimitador_virgula",
+        Some(';') => "delimitador_ponto_e_virgula",
+        Some('\t') => "delimitador_tabulacao",
+        Some('|') => "delimitador_barra_vertical",
+        Some(_) => "delimitador_outro",
     };
-    match c {
-        ',' => "vírgula (`,`)",
-        ';' => "ponto e vírgula (`;`)",
-        '\t' => "tabulação",
-        '|' => "barra vertical (`|`)",
-        _ => "outro",
-    }
+    textos::texto(i, chave)
+}
+
+fn lista(nomes: &[String]) -> String {
+    nomes
+        .iter()
+        .map(|n| format!("`{n}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Relatorio {
+    /// O relatório em Markdown, no idioma do relatório. Nunca contém valores dos dados
+    /// nem a chave.
     pub fn markdown(&self) -> String {
+        let i = self.idioma;
+        let t = |chave: &str| textos::texto(i, chave);
+        let tc = |chave: &str, valores: &[(&str, &str)]| textos::texto_com(i, chave, valores);
         let mut md = String::new();
         let titulo = if self.reversao {
-            "# Relatório de reversão do pii-veil"
+            t("relatorio_titulo_reversao")
         } else {
-            "# Relatório do pii-veil"
+            t("relatorio_titulo")
         };
         let _ = writeln!(md, "{titulo}\n");
-        let _ = writeln!(
-            md,
-            "> Este relatório não contém valores dos dados — apenas nomes de arquivos, nomes de colunas e contagens.\n"
-        );
+        let _ = writeln!(md, "> {}\n", t("relatorio_aviso"));
         for a in &self.arquivos {
             let _ = writeln!(
                 md,
@@ -105,23 +120,19 @@ impl Relatorio {
                 nome_arquivo(&a.entrada),
                 nome_arquivo(&a.saida)
             );
-            let _ = writeln!(
-                md,
-                "- Codificação: {} · Delimitador: {} · Registros: {}\n",
-                a.codificacao,
-                delimitador(a.delimitador),
-                a.registros
+            let resumo = tc(
+                "relatorio_resumo",
+                &[
+                    ("codificacao", a.codificacao),
+                    ("delimitador", delimitador(a.delimitador, i)),
+                    ("registros", &a.registros.to_string()),
+                ],
             );
+            let _ = writeln!(md, "- {resumo}\n");
             if a.colunas.is_empty() {
-                let _ = writeln!(
-                    md,
-                    "Nenhuma coluna tratada: o arquivo de saída é idêntico ao original.\n"
-                );
+                let _ = writeln!(md, "{}\n", t("relatorio_nenhuma_coluna"));
             } else {
-                let _ = writeln!(
-                    md,
-                    "| Coluna | Tipo | Técnica | Valores tratados | Nulos mantidos | Ignorados |"
-                );
+                let _ = writeln!(md, "{}", t("relatorio_cabecalho"));
                 let _ = writeln!(md, "|---|---|---|---:|---:|---:|");
                 for c in &a.colunas {
                     let _ = writeln!(
@@ -131,8 +142,8 @@ impl Relatorio {
                             Some(aba) => format!("{aba} › {}", c.nome),
                             None => c.nome.clone(),
                         }),
-                        c.tipo.nome(),
-                        c.tecnica.nome(),
+                        c.tipo.nome_em(i),
+                        c.tecnica.nome_em(i),
                         c.tratados,
                         c.nulos,
                         c.ignorados
@@ -140,60 +151,42 @@ impl Relatorio {
                 }
                 let _ = writeln!(md);
                 for c in a.colunas.iter().filter(|c| c.curtos > 0) {
-                    let _ = if c.curtos_redigidos {
-                        writeln!(
-                            md,
-                            "Na coluna `{}`, {} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram **redigidos**: não poderão ser revertidos.\n",
-                            c.nome, c.curtos
-                        )
+                    let chave = if c.curtos_redigidos {
+                        "relatorio_curtos_redigidos"
                     } else {
-                        writeln!(
-                            md,
-                            "Na coluna `{}`, {} valor(es) curto(s) (menos de 1 milhão de possibilidades) foram cifrados com **proteção fraca**.\n",
-                            c.nome, c.curtos
-                        )
+                        "relatorio_curtos_cifrados"
                     };
+                    let texto = tc(chave, &[("coluna", &c.nome), ("n", &c.curtos.to_string())]);
+                    let _ = writeln!(md, "{texto}\n");
                 }
                 for c in a.colunas.iter().filter(|c| c.colisoes > 0) {
-                    let _ = writeln!(
-                        md,
-                        "Atenção: na coluna `{}`, {} valor(es) distinto(s) receberam um substituto já usado por outro — contagens de valores distintos podem diminuir.\n",
-                        c.nome, c.colisoes
+                    let texto = tc(
+                        "relatorio_colisoes",
+                        &[("coluna", &c.nome), ("n", &c.colisoes.to_string())],
                     );
+                    let _ = writeln!(md, "{texto}\n");
                 }
                 if a.colunas.iter().any(|c| c.ignorados > 0) {
-                    let _ = writeln!(
-                        md,
-                        "Ignorados: valores que não puderam ser interpretados no tipo da coluna e ficaram como estavam.\n"
-                    );
+                    let _ = writeln!(md, "{}\n", t("relatorio_ignorados"));
                 }
             }
             if !a.perdas.is_empty() {
-                let _ = writeln!(md, "Perdas ao regravar o .xlsx:\n");
+                let _ = writeln!(md, "{}\n", t("relatorio_perdas"));
                 for p in &a.perdas {
-                    let _ = writeln!(md, "- {p}");
+                    let _ = writeln!(md, "- {}", p.texto(i));
                 }
                 let _ = writeln!(md);
             }
             if !a.nao_recuperaveis.is_empty() {
-                let nomes: Vec<String> = a
-                    .nao_recuperaveis
-                    .iter()
-                    .map(|n| format!("`{n}`"))
-                    .collect();
-                let _ = writeln!(
-                    md,
-                    "Colunas não recuperáveis (técnicas irreversíveis), mantidas como estavam: {}.\n",
-                    nomes.join(", ")
+                let texto = tc(
+                    "relatorio_nao_recuperaveis",
+                    &[("colunas", &lista(&a.nao_recuperaveis))],
                 );
+                let _ = writeln!(md, "{texto}\n");
             }
             if !a.ausentes.is_empty() {
-                let nomes: Vec<String> = a.ausentes.iter().map(|n| format!("`{n}`")).collect();
-                let _ = writeln!(
-                    md,
-                    "Colunas da receita ausentes neste arquivo: {}.\n",
-                    nomes.join(", ")
-                );
+                let texto = tc("relatorio_ausentes", &[("colunas", &lista(&a.ausentes))]);
+                let _ = writeln!(md, "{texto}\n");
             }
         }
         md

@@ -56,10 +56,41 @@ fn canonico(
     (candidato, colidiu)
 }
 
-// ------------------------------------------------------------------ nomes (D14)
+// ------------------------------------------------------------------ nomes (D14, D59)
 
-const PARTICULAS: [&str; 11] = [
-    "da", "de", "do", "das", "dos", "e", "d", "dr", "dra", "sr", "sra",
+/// Partículas reconhecidas no original: não contam como palavra do nome.
+const PARTICULAS: [&str; 6] = ["da", "de", "do", "das", "dos", "e"];
+
+/// Títulos no começo do nome, mantidos como estão.
+const TITULOS: [&str; 4] = ["dr", "dra", "sr", "sra"];
+
+/// Sobrenomes que costumam vir com partícula, e qual (D59): a partícula só aparece
+/// nessas combinações, nunca diante de um sobrenome qualquer.
+const COM_PARTICULA: [(&str, &str); 24] = [
+    ("Silva", "da"),
+    ("Costa", "da"),
+    ("Rocha", "da"),
+    ("Cunha", "da"),
+    ("Fonseca", "da"),
+    ("Neves", "das"),
+    ("Souza", "de"),
+    ("Oliveira", "de"),
+    ("Almeida", "de"),
+    ("Carvalho", "de"),
+    ("Moraes", "de"),
+    ("Freitas", "de"),
+    ("Lima", "de"),
+    ("Assis", "de"),
+    ("Andrade", "de"),
+    ("Melo", "de"),
+    ("Castro", "de"),
+    ("Barros", "de"),
+    ("Moura", "de"),
+    ("Nascimento", "do"),
+    ("Prado", "do"),
+    ("Amaral", "do"),
+    ("Vale", "do"),
+    ("Santos", "dos"),
 ];
 
 static FEMININOS_NORM: LazyLock<HashSet<String>> =
@@ -74,65 +105,25 @@ fn normalizar(texto: &str) -> String {
         .join(" ")
 }
 
-/// Uma palavra do nome: `antes` + `nucleo` (letras) + `depois` (pontuação).
-struct Palavra<'a> {
-    antes: &'a str,
-    nucleo: &'a str,
-    depois: &'a str,
-}
-
-/// Separa o texto em palavras (por espaços e hífens), mantendo os separadores.
-fn segmentar(texto: &str) -> Vec<Result<Palavra<'_>, &str>> {
-    let separador = |c: char| c.is_whitespace() || c == '-';
-    let mut partes = Vec::new();
-    let mut inicio = 0;
-    let mut anterior_eh_palavra: Option<bool> = None;
-    for (i, c) in texto.char_indices() {
-        let eh_palavra = !separador(c);
-        if let Some(anterior) = anterior_eh_palavra
-            && anterior != eh_palavra
-        {
-            partes.push(fatia(texto, inicio, i, anterior));
-            inicio = i;
-        }
-        anterior_eh_palavra = Some(eh_palavra);
-    }
-    if let Some(anterior) = anterior_eh_palavra {
-        partes.push(fatia(texto, inicio, texto.len(), anterior));
-    }
-    partes
-}
-
-fn fatia(texto: &str, a: usize, b: usize, palavra: bool) -> Result<Palavra<'_>, &str> {
-    let s = &texto[a..b];
-    if !palavra {
-        return Err(s);
-    }
-    let i = s.find(char::is_alphabetic).unwrap_or(s.len());
-    let f = s
-        .char_indices()
-        .rev()
-        .find(|(_, c)| c.is_alphabetic())
-        .map_or(i, |(j, c)| j + c.len_utf8());
-    Ok(Palavra {
-        antes: &s[..i],
-        nucleo: &s[i..f.max(i)],
-        depois: &s[f.max(i)..],
-    })
-}
-
-fn eh_particula(nucleo: &str) -> bool {
-    PARTICULAS.contains(&normalizar(nucleo).as_str())
-}
-
-/// Núcleos que serão substituídos (sem partículas), na ordem.
+/// Palavras do nome (sem partículas e sem pontuação nas pontas), na ordem.
 fn nucleos(texto: &str) -> Vec<&str> {
-    segmentar(texto)
-        .into_iter()
-        .filter_map(Result::ok)
-        .map(|p| p.nucleo)
-        .filter(|n| !n.is_empty() && !eh_particula(n))
+    texto
+        .split(|c: char| c.is_whitespace() || c == '-')
+        .map(|w| w.trim_matches(|c: char| !c.is_alphabetic()))
+        .filter(|n| !n.is_empty() && !PARTICULAS.contains(&normalizar(n).as_str()))
         .collect()
+}
+
+/// Separa um título inicial ("Dr. ", "dra. ") do resto do nome.
+fn separar_titulo(texto: &str) -> (&str, &str) {
+    if let Some(fim) = texto.find(char::is_whitespace) {
+        let palavra = texto[..fim].trim_end_matches('.');
+        if TITULOS.contains(&normalizar(palavra).as_str()) {
+            let resto = texto[fim..].trim_start();
+            return (&texto[..texto.len() - resto.len()], resto);
+        }
+    }
+    ("", texto)
 }
 
 fn feminino(primeiro: &str) -> bool {
@@ -146,16 +137,28 @@ fn feminino(primeiro: &str) -> bool {
     }
 }
 
-fn gerar_nome(partes: usize, feminino: bool, rng: &mut StdRng) -> String {
-    let mut sorteio = |lista: &'static [&'static str]| lista[rng.random_range(0..lista.len())];
-    (0..partes)
-        .map(|k| match k {
-            0 if feminino => sorteio(FEMININOS),
-            0 => sorteio(MASCULINOS),
-            _ => sorteio(SOBRENOMES),
-        })
-        .collect::<Vec<_>>()
-        .join("|")
+/// Nome provável (D59): primeiro nome do gênero pedido e, se `completo`, mais 1 ou 2
+/// sobrenomes distintos, às vezes com a partícula que cada um costuma ter.
+fn gerar_nome(completo: bool, feminino: bool, rng: &mut StdRng) -> String {
+    let lista = if feminino { FEMININOS } else { MASCULINOS };
+    let mut partes = vec![lista[rng.random_range(0..lista.len())].to_string()];
+    if !completo {
+        return partes.remove(0);
+    }
+    let quantos = if rng.random_bool(0.6) { 2 } else { 1 };
+    let mut usados: Vec<&str> = Vec::new();
+    while usados.len() < quantos {
+        let s = SOBRENOMES[rng.random_range(0..SOBRENOMES.len())];
+        if usados.contains(&s) {
+            continue;
+        }
+        usados.push(s);
+        match COM_PARTICULA.iter().find(|(x, _)| *x == s) {
+            Some((_, p)) if rng.random_bool(0.5) => partes.push(format!("{p} {s}")),
+            _ => partes.push(s.to_string()),
+        }
+    }
+    partes.join(" ")
 }
 
 /// Mesma caixa do original: TUDO MAIÚSCULO, tudo minúsculo, ou como na matriz.
@@ -170,43 +173,29 @@ fn com_caixa(modelo: &str, nome: &str) -> String {
     }
 }
 
+/// Troca o nome por um nome provável (D59). Mantém espaços nas pontas, título, caixa,
+/// presença de acentos e gênero do primeiro nome; o número de partes não é mantido.
 fn substituir_nome(valor: &str, tabela: Option<&mut Tabela>, rng: &mut StdRng) -> (String, bool) {
-    let nucleos = nucleos(valor);
+    let corpo = valor.trim();
+    let inicio = valor.len() - valor.trim_start().len();
+    let (antes, depois) = (&valor[..inicio], &valor[inicio + corpo.len()..]);
+    let (titulo, nome) = separar_titulo(corpo);
+    let nucleos = nucleos(nome);
     if nucleos.is_empty() {
         return (valor.to_string(), false);
     }
-    let fem = feminino(nucleos[0]);
-    let (canonico, colidiu) = canonico(
+    let (completo, fem) = (nucleos.len() > 1, feminino(nucleos[0]));
+    let (novo, colidiu) = canonico(
         tabela,
         &normalizar(valor),
-        || gerar_nome(nucleos.len(), fem, rng),
+        || gerar_nome(completo, fem, rng),
         normalizar,
     );
-    let partes: Vec<&str> = canonico.split('|').collect();
-    let com_acentos = valor.chars().any(|c| c.is_alphabetic() && !c.is_ascii());
-    let mut k = 0;
-    let mut saida = String::with_capacity(valor.len());
-    for parte in segmentar(valor) {
-        match parte {
-            Err(separador) => saida.push_str(separador),
-            Ok(p) if p.nucleo.is_empty() || eh_particula(p.nucleo) => {
-                saida.push_str(p.antes);
-                saida.push_str(p.nucleo);
-                saida.push_str(p.depois);
-            }
-            Ok(p) => {
-                let mut nome = partes.get(k).copied().unwrap_or(SOBRENOMES[0]).to_string();
-                k += 1;
-                if !com_acentos {
-                    nome = sem_acentos_completo(&nome);
-                }
-                saida.push_str(p.antes);
-                saida.push_str(&com_caixa(p.nucleo, &nome));
-                saida.push_str(p.depois);
-            }
-        }
+    let mut novo = com_caixa(nome, &novo);
+    if !valor.chars().any(|c| c.is_alphabetic() && !c.is_ascii()) {
+        novo = sem_acentos_completo(&novo);
     }
-    (saida, colidiu)
+    (format!("{antes}{titulo}{novo}{depois}"), colidiu)
 }
 
 /// Remove acentos também de maiúsculas (a matriz usa "Ângela", "Élio"…).

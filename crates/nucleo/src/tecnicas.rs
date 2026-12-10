@@ -14,8 +14,8 @@ use rand::seq::SliceRandom;
 use crate::cifra::{self, Cifrador, Mestra};
 use crate::mascara;
 use crate::receita::{
-    Arredondamento, ConfigColuna, FormaTemperar, NomeTecnica, SubstituirPor, Substituto, Truncar,
-    ValoresCurtos,
+    Arredondamento, ConfigColuna, FormaTemperar, Ligacao, NomeTecnica, SubstituirPor, Substituto,
+    Truncar, ValoresCurtos,
 };
 use crate::redacao::redigir_texto;
 use crate::substituicao::{self, Tabela};
@@ -34,13 +34,13 @@ pub(crate) enum Resultado {
 /// colunas ligadas (D13, D37). Só existe em memória e é descartado ao fim.
 pub(crate) struct Contexto {
     rng: StdRng,
-    tabelas: HashMap<(Substituto, String), Tabela>,
+    tabelas: HashMap<Ligacao, Tabela>,
     /// Chave mestra da cifragem reversível (D17), quando a receita usa essa técnica.
     mestra: Option<Mestra>,
     /// Chave aleatória da cifragem irreversível (D5): nunca sai da memória.
     efemera: Mestra,
-    /// Cifradores por (reversível?, grupo) — sub-chave por grupo de colunas (D37).
-    cifradores: HashMap<(bool, String), Cifrador>,
+    /// Cifradores por ligação — sub-chave por grupo de colunas (D37, D46).
+    cifradores: HashMap<Ligacao, Cifrador>,
     /// Reverter em vez de tratar.
     reverter: bool,
     /// Colisões da última coluna transformada (originais distintos, mesmo substituto).
@@ -140,15 +140,17 @@ fn checar_parametros(cfg: &ConfigColuna) -> Result<(), Erro> {
     }
 }
 
-fn exigir_numero_ou_data(cfg: &ConfigColuna, tipo: Tipo) -> Result<(), Erro> {
-    if tipo == Tipo::Texto {
-        return Err(Erro::TecnicaIncompativel {
+/// Recusa a técnica num tipo de coluna que ela não aceita ([`NomeTecnica::aceita`]).
+fn exigir_tipo_aceito(cfg: &ConfigColuna, tipo: Tipo) -> Result<(), Erro> {
+    if cfg.tecnica.aceita(tipo) {
+        Ok(())
+    } else {
+        Err(Erro::TecnicaIncompativel {
             coluna: cfg.nome.clone(),
             tecnica: cfg.tecnica.nome(),
             tipo,
-        });
+        })
     }
-    Ok(())
 }
 
 fn invalido(cfg: &ConfigColuna, parametro: &'static str, motivo: &'static str) -> Erro {
@@ -342,7 +344,7 @@ fn ruido(
     valores: &[Option<String>],
     rng: &mut StdRng,
 ) -> Result<Vec<Resultado>, Erro> {
-    exigir_numero_ou_data(cfg, tipo)?;
+    exigir_tipo_aceito(cfg, tipo)?;
     let opcoes = [
         (cfg.percentual, "percentual"),
         (cfg.absoluto, "absoluto"),
@@ -390,6 +392,11 @@ fn ruido(
             return Err(nao_aplicavel("maximo"));
         }
     }
+    for (limite, parametro) in [(cfg.minimo, "minimo"), (cfg.maximo, "maximo")] {
+        if limite.is_some_and(|v| !v.is_finite()) {
+            return Err(invalido(cfg, parametro, "deve ser um número"));
+        }
+    }
     if let (Some(min), Some(max)) = (cfg.minimo, cfg.maximo)
         && min > max
     {
@@ -424,7 +431,7 @@ fn temperar(
     tipo: Tipo,
     valores: &[Option<String>],
 ) -> Result<Vec<Resultado>, Erro> {
-    exigir_numero_ou_data(cfg, tipo)?;
+    exigir_tipo_aceito(cfg, tipo)?;
     let forma = cfg.forma.ok_or_else(|| Erro::ParametroObrigatorio {
         coluna: cfg.nome.clone(),
         parametro: "forma (\"precisao\", \"dispersao\" ou \"peso\")",
@@ -552,13 +559,7 @@ fn substituicao(
             tipo,
         });
     }
-    if matches!(tipo, Tipo::Decimal | Tipo::Data) {
-        return Err(Erro::TecnicaIncompativel {
-            coluna: cfg.nome.clone(),
-            tecnica: cfg.tecnica.nome(),
-            tipo,
-        });
-    }
+    exigir_tipo_aceito(cfg, tipo)?;
     let consistente = cfg.consistente.unwrap_or(true);
     if !consistente && cfg.grupo.is_some() {
         return Err(invalido(
@@ -574,19 +575,8 @@ fn substituicao(
         colisoes,
         ..
     } = ctx;
-    let mut tabela = consistente.then(|| {
-        tabelas
-            // Sem grupo explícito: colunas com o mesmo substituto ficam ligadas (D37);
-            // com máscara, só as que usam a mesma máscara.
-            .entry((
-                substituto,
-                cfg.grupo
-                    .clone()
-                    .or_else(|| cfg.mascara.clone())
-                    .unwrap_or_default(),
-            ))
-            .or_default()
-    });
+    // Colunas ligadas (D37) compartilham a tabela de consistência.
+    let mut tabela = cfg.ligacao().map(|l| tabelas.entry(l).or_default());
     Ok(por_valor(valores, |v| {
         let (novo, colidiu) = substituicao::substituir(
             v,
@@ -603,16 +593,18 @@ fn substituicao(
 
 // ------------------------------------------------------------------ cifragem (D4, D5)
 
-fn exigir_texto_ou_inteiro(cfg: &ConfigColuna, tipo: Tipo) -> Result<bool, Erro> {
-    match tipo {
-        Tipo::Texto => Ok(false),
-        Tipo::Inteiro => Ok(true),
-        _ => Err(Erro::TecnicaIncompativel {
-            coluna: cfg.nome.clone(),
-            tecnica: cfg.tecnica.nome(),
-            tipo,
-        }),
-    }
+/// O cifrador da ligação da coluna (D37): uma sub-chave por grupo (D46).
+fn cifrador<'a>(
+    cifradores: &'a mut HashMap<Ligacao, Cifrador>,
+    cfg: &ConfigColuna,
+    chave: &Mestra,
+) -> &'a mut Cifrador {
+    let ligacao = cfg
+        .ligacao()
+        .expect("cifragem consistente sempre tem ligação");
+    cifradores
+        .entry(ligacao)
+        .or_insert_with_key(|l| Cifrador::new(chave, l.grupo()))
 }
 
 fn cifra_reversivel(
@@ -621,7 +613,8 @@ fn cifra_reversivel(
     valores: &[Option<String>],
     ctx: &mut Contexto,
 ) -> Result<Vec<Resultado>, Erro> {
-    let inteiro = exigir_texto_ou_inteiro(cfg, tipo)?;
+    exigir_tipo_aceito(cfg, tipo)?;
+    let inteiro = tipo == Tipo::Inteiro;
     let Contexto {
         mestra,
         cifradores,
@@ -640,10 +633,7 @@ fn cifra_reversivel(
             coluna: cfg.nome.clone(),
         });
     }
-    let grupo = cfg.grupo.clone().unwrap_or_default();
-    let cifrador = cifradores
-        .entry((true, grupo.clone()))
-        .or_insert_with(|| Cifrador::new(mestra, &grupo));
+    let cifrador = cifrador(cifradores, cfg, mestra);
     let redigir_curtos = cfg.valores_curtos.unwrap_or_default() == ValoresCurtos::Redigir;
     Ok(por_valor(valores, |v| {
         if *reverter {
@@ -665,7 +655,8 @@ fn cifra_irreversivel(
     valores: &[Option<String>],
     ctx: &mut Contexto,
 ) -> Result<Vec<Resultado>, Erro> {
-    let inteiro = exigir_texto_ou_inteiro(cfg, tipo)?;
+    exigir_tipo_aceito(cfg, tipo)?;
+    let inteiro = tipo == Tipo::Inteiro;
     let consistente = cfg.consistente.unwrap_or(true);
     if !consistente && cfg.grupo.is_some() {
         return Err(invalido(
@@ -685,10 +676,7 @@ fn cifra_irreversivel(
             Resultado::Trocar(Some(cifra::aleatorio(v, inteiro, rng)))
         }));
     }
-    let grupo = cfg.grupo.clone().unwrap_or_default();
-    let cifrador = cifradores
-        .entry((false, grupo.clone()))
-        .or_insert_with(|| Cifrador::new(efemera, &grupo));
+    let cifrador = cifrador(cifradores, cfg, efemera);
     Ok(por_valor(valores, |v| {
         Resultado::Trocar(Some(cifrador.cifrar(v, inteiro)))
     }))

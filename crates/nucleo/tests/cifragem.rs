@@ -86,6 +86,24 @@ fn colunas_cifradas() -> String {
 // ------------------------------------------------------------------ ida e volta
 
 #[test]
+fn relatorio_traz_a_secao_cifra_usada_sem_o_segredo() {
+    // A interface salva a receita de novo depois de executar ("Salvar receita como…"):
+    // ela precisa da mesma seção [cifra] gravada ao lado da saída, para reverter.
+    for segredo in [Segredo::GerarChave, senha("uma senha bem longa e boa")] {
+        let t = tratar(DADOS, &colunas_cifradas(), segredo);
+        let cifra = t.rel.cifra.clone().expect("seção [cifra]");
+        assert_eq!(Some(cifra.clone()), t.receita_gravada().cifra);
+        assert!(!cifra.verificador.is_empty());
+        if let Some(gerada) = &t.rel.chave_gerada {
+            assert!(!format!("{cifra:?}").contains(gerada.texto()));
+        }
+    }
+    // Sem cifragem reversível, não há seção [cifra].
+    let t = tratar(DADOS, &coluna("nome", "redacao", ""), Segredo::GerarChave);
+    assert_eq!(t.rel.cifra, None);
+}
+
+#[test]
 fn executar_e_reverter_com_chave_gerada_devolve_o_original_exato() {
     let t = tratar(DADOS, &colunas_cifradas(), Segredo::GerarChave);
     let tratado = fs::read_to_string(t.saida()).unwrap();
@@ -333,6 +351,27 @@ fn colunas_com_dominio_pequeno_sao_bloqueadas_e_inspecionar_avisa() {
         .map(|c| c.cifra_reversivel_bloqueada)
         .collect();
     assert_eq!(bloqueada, [true, false]);
+}
+
+#[test]
+fn inspecionar_conta_os_valores_curtos_de_cada_coluna() {
+    // "ana" (3 letras) e "F"/"M" têm menos de 1 milhão de possibilidades; nomes
+    // completos não. Datas e decimais não se cifram: não há curtos a contar.
+    let conteudo = "nome;sexo;valor;nascimento\n\
+                    Maria Souza;F;10.5;1990-01-02\n\
+                    ana;M;;1985-03-04\n\
+                    ;F;7.25;\n\
+                    Beatriz Costa;;1.0;2001-12-31\n";
+    let dir = TempDir::new().unwrap();
+    let p = dir.path().join("d.csv");
+    fs::write(&p, conteudo).unwrap();
+    let i = inspecionar(&[p]).unwrap();
+    let curtos: Vec<(usize, bool)> = i.arquivos[0]
+        .colunas
+        .iter()
+        .map(|c| (c.valores_curtos, c.cifra_reversivel_bloqueada))
+        .collect();
+    assert_eq!(curtos, [(1, false), (3, true), (0, false), (0, false)]);
 }
 
 #[test]

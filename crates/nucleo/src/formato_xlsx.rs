@@ -15,7 +15,7 @@ use calamine::{Data, ExcelDateTime, Reader, Sheets, open_workbook_auto_from_rs};
 use rust_xlsxwriter::{Format, Workbook, Worksheet};
 
 use crate::tabela::{Aba, Celula, Mudanca};
-use crate::{Erro, datas, numeros};
+use crate::{Erro, Perda, datas, numeros};
 
 /// Serial do Excel (sistema 1900) de 01/01/1970.
 const DIA_EXCEL_1970: f64 = 25_569.0;
@@ -121,7 +121,7 @@ pub(crate) fn ler(
     bytes: &[u8],
     caminho: &Path,
     origem: Origem,
-) -> Result<(Pasta, Vec<Aba>, Vec<String>), Erro> {
+) -> Result<(Pasta, Vec<Aba>, Vec<Perda>), Erro> {
     let mut livro =
         open_workbook_auto_from_rs(Cursor::new(bytes.to_vec())).map_err(|_| invalido(caminho))?;
     let mut abas = Vec::new();
@@ -310,32 +310,25 @@ fn escrever_novo(
 }
 
 /// O que se perde ao regravar este arquivo (D12), detectado no próprio pacote XLSX.
-fn inventario(bytes: &[u8], formulas: usize, origem: Origem) -> Vec<String> {
+fn inventario(bytes: &[u8], formulas: usize, origem: Origem) -> Vec<Perda> {
     let mut perdas = Vec::new();
     if origem != Origem::Xlsx {
-        perdas.push(format!(
-            "o formato muda de {} para .xlsx (não há como gravar {})",
-            origem.extensao(),
-            origem.extensao()
-        ));
+        perdas.push(Perda::MudaFormato {
+            de: origem.extensao(),
+        });
+    }
+    if formulas > 0 {
+        perdas.push(Perda::Formulas(formulas));
     }
     if matches!(origem, Origem::Xls | Origem::Xlsb | Origem::Ods) {
         // Formatos sem inventário detalhado: lista do que pode se perder.
-        if formulas > 0 {
-            perdas.push(format!(
-                "fórmulas ({formulas}), gravadas como o valor calculado"
-            ));
-        }
-        perdas.extend(
-            [
-                "formatos de número (datas mantidas, com formato padrão)",
-                "cores, fontes e bordas",
-                "gráficos, imagens e comentários, se houver",
-                "formatação condicional, validação de dados e células mescladas, se houver",
-                "larguras de coluna, alturas de linha e painéis congelados",
-            ]
-            .map(String::from),
-        );
+        perdas.extend([
+            Perda::FormatosDeNumero,
+            Perda::CoresFontesBordas,
+            Perda::GraficosImagensComentariosSeHouver,
+            Perda::FormatacaoValidacaoMescladasSeHouver,
+            Perda::LargurasAlturasPaineis,
+        ]);
         return perdas;
     }
     let Ok(mut pacote) = zip::ZipArchive::new(Cursor::new(bytes)) else {
@@ -369,48 +362,40 @@ fn inventario(bytes: &[u8], formulas: usize, origem: Origem) -> Vec<String> {
             .unwrap_or(0)
     };
 
-    if formulas > 0 {
-        perdas.push(format!(
-            "fórmulas ({formulas}), gravadas como o valor calculado"
-        ));
-    }
     if contagem(&estilos, "fills") > 2
         || contagem(&estilos, "fonts") > 1
         || contagem(&estilos, "borders") > 1
     {
-        perdas.push("cores, fontes e bordas".to_string());
+        perdas.push(Perda::CoresFontesBordas);
     }
     for (prefixo, perda) in [
-        ("xl/charts/", "gráficos"),
-        ("xl/media/", "imagens"),
-        ("xl/comments", "comentários"),
-        ("xl/threadedComments", "comentários"),
-        (
-            "xl/tables/",
-            "tabelas do Excel (filtros e estilos de tabela)",
-        ),
-        ("xl/pivotTables/", "tabelas dinâmicas"),
+        ("xl/charts/", Perda::Graficos),
+        ("xl/media/", Perda::Imagens),
+        ("xl/comments", Perda::Comentarios),
+        ("xl/threadedComments", Perda::Comentarios),
+        ("xl/tables/", Perda::TabelasDoExcel),
+        ("xl/pivotTables/", Perda::TabelasDinamicas),
     ] {
-        if tem(prefixo) && !perdas.iter().any(|p| p == perda) {
-            perdas.push(perda.to_string());
+        if tem(prefixo) && !perdas.contains(&perda) {
+            perdas.push(perda);
         }
     }
     for (marca, perda) in [
-        ("<conditionalFormatting", "formatação condicional"),
-        ("<dataValidations", "validação de dados"),
-        ("<mergeCells", "células mescladas"),
-        ("<hyperlinks", "hiperlinks"),
+        ("<conditionalFormatting", Perda::FormatacaoCondicional),
+        ("<dataValidations", Perda::ValidacaoDeDados),
+        ("<mergeCells", Perda::CelulasMescladas),
+        ("<hyperlinks", Perda::Hiperlinks),
     ] {
         if planilhas.contains(marca) {
-            perdas.push(perda.to_string());
+            perdas.push(perda);
         }
     }
     if tem("xl/vbaProject.bin") {
-        perdas.push("macros (VBA)".to_string());
+        perdas.push(Perda::Macros);
     }
     if livro.contains("<definedName") {
-        perdas.push("nomes definidos".to_string());
+        perdas.push(Perda::NomesDefinidos);
     }
-    perdas.push("larguras de coluna, alturas de linha e painéis congelados".to_string());
+    perdas.push(Perda::LargurasAlturasPaineis);
     perdas
 }

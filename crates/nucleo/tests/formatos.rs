@@ -15,7 +15,7 @@ use calamine::{Data, Reader, Xlsx, open_workbook_from_rs};
 use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use pii_veil_nucleo::{
-    ArquivoEntrada, Erro, Opcoes, Receita, Segredo, executar, inspecionar, reverter,
+    ArquivoEntrada, Erro, Idioma, Opcoes, Perda, Receita, Segredo, executar, inspecionar, reverter,
 };
 use rust_xlsxwriter::{Chart, ChartType, Color, ExcelDateTime, Format, Formula, Workbook};
 use tempfile::TempDir;
@@ -23,6 +23,14 @@ use zeroize::Zeroizing;
 
 fn receita(colunas: &str) -> Receita {
     Receita::de_toml(&format!("versao = 1\n{colunas}")).unwrap()
+}
+
+fn juntar(perdas: &[Perda], idioma: Idioma) -> String {
+    perdas
+        .iter()
+        .map(|p| p.texto(idioma))
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn coluna(nome: &str, extra: &str) -> String {
@@ -338,7 +346,7 @@ fn inspecionar_xlsx_lista_abas_colunas_e_perdas() {
             "Exames/resultado"
         ]
     );
-    let perdas = a.perdas.join(" | ");
+    let perdas = juntar(&a.perdas, Idioma::Pt);
     for esperado in [
         "fórmulas (1)",
         "cores, fontes e bordas",
@@ -347,10 +355,43 @@ fn inspecionar_xlsx_lista_abas_colunas_e_perdas() {
     ] {
         assert!(perdas.contains(esperado), "{perdas}");
     }
+    let losses = juntar(&a.perdas, Idioma::En);
+    for esperado in [
+        "formulas (1)",
+        "colours, fonts and borders",
+        "charts",
+        "column widths",
+    ] {
+        assert!(losses.contains(esperado), "{losses}");
+    }
     assert!(
         a.colunas
             .iter()
             .any(|c| c.nome == "cpf" && c.suspeita.is_some())
+    );
+    // Valores para a Prévia, aba por aba, a partir da primeira linha de dados.
+    let cpf = &a.colunas[1].valores;
+    assert_eq!(
+        (cpf.len(), cpf.get(0), cpf.get(1)),
+        (2, Some("01234567890"), Some("123.456.789-09"))
+    );
+    assert_eq!(a.colunas[5].valores.primeiros(5), [Some("Ana Lima".into())]);
+}
+
+#[test]
+fn inspecionar_parquet_devolve_os_valores_de_cada_registro() {
+    let dir = TempDir::new().unwrap();
+    let p = dir.path().join("d.parquet");
+    criar_parquet(&p);
+    let i = inspecionar(&[p]).unwrap();
+    let nome = &i.arquivos[0].colunas[1].valores;
+    assert_eq!(
+        nome.primeiros(3),
+        [
+            Some("Maria da Silva".into()),
+            None,
+            Some("JOÃO PEREIRA".into())
+        ]
     );
 }
 
@@ -525,7 +566,10 @@ fn xls_e_ods_sao_lidos_e_gravados_como_xlsx() {
         let rel = tratar(&p, &coluna("15", "tecnica = \"redacao\"\n")).unwrap();
         let saida = &rel.arquivos[0].saida;
         assert_eq!(saida.extension().unwrap(), "xlsx", "{nome}");
-        assert!(rel.arquivos[0].perdas[0].contains("para .xlsx"), "{nome}");
+        assert!(
+            rel.arquivos[0].perdas[0].to_string().contains("para .xlsx"),
+            "{nome}"
+        );
 
         let mut antes =
             calamine::open_workbook_auto_from_rs(Cursor::new(fs::read(&p).unwrap())).unwrap();
@@ -604,7 +648,7 @@ fn xlsm_perde_macros_e_vira_xlsx() {
     let p = dir.path().join("macros.xlsm");
     fs::write(&p, xlsm).unwrap();
     let i = inspecionar(std::slice::from_ref(&p)).unwrap();
-    let perdas = i.arquivos[0].perdas.join(" | ");
+    let perdas = juntar(&i.arquivos[0].perdas, Idioma::Pt);
     assert!(
         perdas.contains("de .xlsm para .xlsx") && perdas.contains("macros (VBA)"),
         "{perdas}"

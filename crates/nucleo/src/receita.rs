@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{Erro, Tipo};
+use crate::{Erro, Idioma, ProblemaReceita, Tipo, textos};
 
 /// Versão atual do formato da receita.
 pub const VERSAO_RECEITA: u32 = 1;
@@ -55,6 +55,10 @@ pub const VERSAO_RECEITA: u32 = 1;
 #[serde(deny_unknown_fields)]
 pub struct Receita {
     pub versao: u32,
+    /// Idioma em que a receita foi gravada (D30). Só informativo: chaves e valores do
+    /// TOML são os mesmos em qualquer idioma, para a receita valer em qualquer interface.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idioma: Option<Idioma>,
     /// Gravado pelo app quando há cifragem reversível (D17): como derivar e verificar a
     /// chave. **Nunca** contém a chave nem a senha. Necessário para Reverter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,6 +168,56 @@ pub struct ConfigColuna {
     pub valores_curtos: Option<ValoresCurtos>,
 }
 
+/// A ligação de consistência de uma coluna (D13, D37, D46): colunas com a mesma ligação
+/// recebem o mesmo resultado para o mesmo valor, inclusive entre arquivos.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Ligacao {
+    tecnica: NomeTecnica,
+    substituto: Option<Substituto>,
+    grupo: String,
+}
+
+impl Ligacao {
+    /// O grupo da ligação (da receita, ou a máscara na substituição por máscara).
+    pub(crate) fn grupo(&self) -> &str {
+        &self.grupo
+    }
+}
+
+impl ConfigColuna {
+    /// A ligação da coluna, ou `None` se ela não compartilha resultados com outras.
+    ///
+    /// Substituição consistente: sem `grupo`, ficam ligadas as colunas com o mesmo
+    /// substituto (e, com máscara, a mesma máscara). Cifragens: sem `grupo`, ficam
+    /// ligadas todas as da mesma cifragem (a reversível é sempre consistente).
+    pub fn ligacao(&self) -> Option<Ligacao> {
+        let consistente = self.consistente.unwrap_or(true);
+        let grupo = || self.grupo.clone().unwrap_or_default();
+        match self.tecnica {
+            NomeTecnica::Substituicao if consistente => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: Some(self.substituto?),
+                grupo: self
+                    .grupo
+                    .clone()
+                    .or_else(|| self.mascara.clone())
+                    .unwrap_or_default(),
+            }),
+            NomeTecnica::CifraReversivel => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: None,
+                grupo: grupo(),
+            }),
+            NomeTecnica::CifraIrreversivel if consistente => Some(Ligacao {
+                tecnica: self.tecnica,
+                substituto: None,
+                grupo: grupo(),
+            }),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ValoresCurtos {
@@ -172,7 +226,7 @@ pub enum ValoresCurtos {
     Redigir,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NomeTecnica {
     /// D8: letras e dígitos viram um símbolo fixo (texto); valor fixo ou nulo (número, data).
@@ -192,23 +246,59 @@ pub enum NomeTecnica {
 }
 
 impl NomeTecnica {
-    pub fn nome(self) -> &'static str {
+    /// Todas as técnicas, na ordem em que a interface as oferece.
+    pub const TODAS: [NomeTecnica; 7] = [
+        NomeTecnica::Redacao,
+        NomeTecnica::Embaralhamento,
+        NomeTecnica::Ruido,
+        NomeTecnica::Temperar,
+        NomeTecnica::Substituicao,
+        NomeTecnica::CifraReversivel,
+        NomeTecnica::CifraIrreversivel,
+    ];
+
+    /// Se a técnica se aplica a colunas do tipo (D53): redação e embaralhamento em
+    /// todos; ruído e temperar em números e datas; substituição e cifragens em texto e
+    /// inteiro. Fora disso, a execução recusa com [`Erro::TecnicaIncompativel`].
+    pub fn aceita(self, tipo: Tipo) -> bool {
         match self {
-            NomeTecnica::Redacao => "redação",
-            NomeTecnica::Embaralhamento => "embaralhamento entre linhas",
-            NomeTecnica::Ruido => "injeção de ruído",
-            NomeTecnica::Temperar => "temperar",
-            NomeTecnica::Substituicao => "substituição por lógicas",
-            NomeTecnica::CifraReversivel => "cifragem reversível",
-            NomeTecnica::CifraIrreversivel => "cifragem irreversível",
+            NomeTecnica::Redacao | NomeTecnica::Embaralhamento => true,
+            NomeTecnica::Ruido | NomeTecnica::Temperar => tipo != Tipo::Texto,
+            NomeTecnica::Substituicao
+            | NomeTecnica::CifraReversivel
+            | NomeTecnica::CifraIrreversivel => matches!(tipo, Tipo::Texto | Tipo::Inteiro),
         }
+    }
+
+    /// O identificador fixo da técnica na receita (`tecnica = "redacao"`), também usado
+    /// como chave dos textos de cada idioma.
+    pub fn identificador(self) -> &'static str {
+        match self {
+            NomeTecnica::Redacao => "redacao",
+            NomeTecnica::Embaralhamento => "embaralhamento",
+            NomeTecnica::Ruido => "ruido",
+            NomeTecnica::Temperar => "temperar",
+            NomeTecnica::Substituicao => "substituicao",
+            NomeTecnica::CifraReversivel => "cifra_reversivel",
+            NomeTecnica::CifraIrreversivel => "cifra_irreversivel",
+        }
+    }
+
+    /// O nome da técnica no idioma, como no relatório.
+    pub fn nome_em(self, idioma: Idioma) -> &'static str {
+        textos::texto(idioma, &format!("tecnica_{}", self.identificador()))
+    }
+
+    /// O nome da técnica em português (mensagens de erro).
+    pub fn nome(self) -> &'static str {
+        self.nome_em(Idioma::Pt)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Substituto {
-    /// Nome de pessoa (D14): partes, partículas, caixa, acentos e gênero preservados.
+    /// Nome de pessoa (D14, D59): nome provável; caixa, acentos, título e gênero mantidos.
     Nome,
     /// CPF com dígitos verificadores sempre errados (D15).
     Cpf,
@@ -258,13 +348,14 @@ impl Receita {
     pub fn vazia() -> Self {
         Receita {
             versao: VERSAO_RECEITA,
+            idioma: None,
             cifra: None,
             colunas: Vec::new(),
         }
     }
 
     pub fn de_toml(texto: &str) -> Result<Self, Erro> {
-        let receita: Receita = toml::from_str(texto).map_err(|e| Erro::Receita(e.to_string()))?;
+        let receita = ler_toml(texto)?;
         if receita.versao != VERSAO_RECEITA {
             return Err(Erro::VersaoReceita(receita.versao));
         }
@@ -282,7 +373,50 @@ impl Receita {
         Self::de_toml(&texto)
     }
 
+    /// O TOML da receita, com um cabeçalho comentado no idioma da receita (padrão:
+    /// português).
     pub fn para_toml(&self) -> String {
-        toml::to_string_pretty(self).expect("a receita sempre é serializável")
+        let cabecalho = textos::texto(self.idioma.unwrap_or_default(), "receita_cabecalho");
+        let corpo = toml::to_string_pretty(self).expect("a receita sempre é serializável");
+        format!("{cabecalho}\n{corpo}")
+    }
+}
+
+/// Lê o TOML da receita. A mensagem do `toml` cita a linha do arquivo — que pode ser de
+/// um arquivo de dados escolhido por engano —, então só a posição e o tipo de problema
+/// são guardados (D32).
+fn ler_toml(texto: &str) -> Result<Receita, Erro> {
+    let erro = match toml::from_str::<toml::Table>(texto) {
+        Err(e) => (ProblemaReceita::Sintaxe, e),
+        Ok(_) => match toml::from_str::<Receita>(texto) {
+            Ok(receita) => return Ok(receita),
+            Err(e) => (problema_de_estrutura(e.message()), e),
+        },
+    };
+    let (problema, e) = erro;
+    let (linha, coluna) = match e.span() {
+        Some(trecho) => {
+            let antes = texto.get(..trecho.start).unwrap_or(texto);
+            let linha = antes.matches('\n').count() + 1;
+            let coluna = antes.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+            (Some(linha), Some(coluna))
+        }
+        None => (None, None),
+    };
+    Err(Erro::Receita {
+        problema,
+        linha,
+        coluna,
+    })
+}
+
+/// O tipo de problema, pelas mensagens padronizadas do serde (o texto em si é descartado).
+fn problema_de_estrutura(mensagem: &str) -> ProblemaReceita {
+    if mensagem.starts_with("unknown field") {
+        ProblemaReceita::CampoDesconhecido
+    } else if mensagem.starts_with("missing field") {
+        ProblemaReceita::CampoAusente
+    } else {
+        ProblemaReceita::ValorInvalido
     }
 }

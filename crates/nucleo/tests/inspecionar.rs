@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use pii_veil_nucleo::{Categoria, Inspecao, InspecaoColuna, Tipo, inspecionar};
+use pii_veil_nucleo::{Categoria, Inspecao, InspecaoColuna, Tipo, Valores, inspecionar};
 use tempfile::TempDir;
 
 fn inspecionar_bytes(bytes: &[u8]) -> Inspecao {
@@ -182,4 +182,29 @@ fn cpf_so_com_digitos_e_detectado_mesmo_inferido_como_inteiro() {
     let c = coluna(&i, "x");
     assert_eq!(c.tipo, Tipo::Inteiro);
     assert_eq!(c.suspeita.map(|s| s.categoria), Some(Categoria::Cpf));
+}
+
+// ---------------------------------------------------------------- valores (Prévia)
+
+#[test]
+fn valores_das_colunas_seguem_as_linhas_do_arquivo() {
+    // A 3ª linha é irregular (sem a coluna `cpf`): os valores continuam alinhados.
+    let i = inspecionar_bytes(b"nome,cpf\nAna,111.222.333-44\n,555\nBia\nCaio,999\n");
+    let nome = &coluna(&i, "nome").valores;
+    let cpf = &coluna(&i, "cpf").valores;
+    assert_eq!((nome.len(), cpf.len()), (4, 4));
+    fn ler(v: &Valores) -> Vec<Option<&str>> {
+        (0..v.len()).map(|l| v.get(l)).collect()
+    }
+    assert_eq!(ler(nome), [Some("Ana"), None, Some("Bia"), Some("Caio")]);
+    assert_eq!(
+        ler(cpf),
+        [Some("111.222.333-44"), Some("555"), None, Some("999")]
+    );
+    assert_eq!(nome.get(99), None, "fora do arquivo");
+    assert_eq!(
+        nome.primeiros(2),
+        vec![Some("Ana".to_string()), None],
+        "amostra para o antes → depois"
+    );
 }

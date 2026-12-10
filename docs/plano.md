@@ -67,7 +67,7 @@ As fases 0 e 1 podem andar em paralelo. A partir da fase 3 o núcleo já é util
 
 ## Fase 4 — Substituição
 
-- Matrizes de primeiros nomes (com gênero) e sobrenomes brasileiros de fontes públicas (D14); preserva partes, partículas, caixa, acentos e gênero.
+- Matrizes de primeiros nomes (com gênero) e sobrenomes brasileiros de fontes públicas (D14); gera nome provável mantendo caixa, acentos e gênero (D59).
 - CPF/CNPJ com dígitos verificadores forçados a ficar errados (D15).
 - Linguagem de máscara por coluna e sugestão automática da máscara a partir de amostra (D16).
 - Interruptor de consistência por coluna, válido dentro da execução e entre os arquivos dela (D13, D22).
