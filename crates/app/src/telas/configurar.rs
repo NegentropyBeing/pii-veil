@@ -214,7 +214,7 @@ impl Janela {
 
         // Antes → depois com as 3 primeiras linhas, pelo próprio núcleo.
         let cfg = c.painel.config(&ctx, cx);
-        let depois = pii_veil_nucleo::simular(&cfg, c.tipo, &c.amostra);
+        let depois = pii_veil_nucleo::simular(&cfg, c.tipo, &c.amostra, self.semente_previa);
         let nulo = t(cx, "nulo");
         let valor = |v: &Option<String>, cor: Hsla| match v {
             Some(v) => div().text_color(cor).child(v.clone()),

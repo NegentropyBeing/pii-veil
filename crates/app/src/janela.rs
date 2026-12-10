@@ -166,6 +166,9 @@ pub struct Janela {
     pub chave: EstadoChave,
     pub reversao: Reversao,
     rolagem: ScrollHandle,
+    /// Semente do "antes → depois", sorteada ao abrir: a prévia só muda quando a
+    /// configuração muda, não a cada redesenho.
+    pub semente_previa: u64,
     _assinaturas: Vec<Subscription>,
 }
 
@@ -215,6 +218,12 @@ impl Janela {
             chave: EstadoChave::default(),
             reversao,
             rolagem: ScrollHandle::new(),
+            semente_previa: {
+                use std::hash::{BuildHasher, Hasher};
+                std::collections::hash_map::RandomState::new()
+                    .build_hasher()
+                    .finish()
+            },
             _assinaturas: assinaturas,
         };
         janela.atualizar_placeholders(window, cx);
@@ -860,6 +869,8 @@ impl Render for Janela {
                 .into_any_element(),
         };
         let chave = self.render_chave(cx);
+        // A Prévia ocupa a largura da janela; as demais telas mantêm largura de leitura.
+        let largura_total = self.modo == Modo::Tratar && self.passo == 1;
         v_flex()
             .relative()
             .size_full()
@@ -878,7 +889,7 @@ impl Render for Janela {
                         h_flex().w_full().justify_center().child(
                             div()
                                 .w_full()
-                                .max_w(px(980.))
+                                .when(!largura_total, |d| d.max_w(px(980.)))
                                 .px(px(24.))
                                 .py(px(10.))
                                 .pb(px(24.))

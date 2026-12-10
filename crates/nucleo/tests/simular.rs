@@ -10,6 +10,9 @@ fn config(toml: &str) -> ConfigColuna {
         .remove(0)
 }
 
+/// Semente da simulação: a mesma semente dá sempre o mesmo "depois".
+const SEMENTE: u64 = 7;
+
 fn valores(v: &[Option<&str>]) -> Vec<Option<String>> {
     v.iter().map(|v| v.map(String::from)).collect()
 }
@@ -20,6 +23,7 @@ fn redacao_de_texto_mostra_o_depois_de_cada_valor() {
         &config("tecnica = \"redacao\"\nsimbolo = \"#\""),
         Tipo::Texto,
         &valores(&[Some("Ana Lima"), None, Some("123.456-7")]),
+        SEMENTE,
     )
     .unwrap();
     assert_eq!(
@@ -34,6 +38,7 @@ fn redacao_de_numeros_e_datas() {
         &config("tecnica = \"redacao\"\nsubstituir_por = \"nulo\""),
         Tipo::Inteiro,
         &valores(&[Some("42"), None]),
+        SEMENTE,
     )
     .unwrap();
     assert_eq!(nulo, valores(&[None, None]));
@@ -42,6 +47,7 @@ fn redacao_de_numeros_e_datas() {
         &config("tecnica = \"redacao\""),
         Tipo::Data,
         &valores(&[Some("14/03/1985"), None]),
+        SEMENTE,
     )
     .unwrap();
     // O valor fixo padrão segue o formato da coluna (DD/MM/AAAA).
@@ -54,6 +60,7 @@ fn parametros_invalidos_dao_o_mesmo_erro_do_executar() {
         &config("tecnica = \"redacao\"\nsimbolo = \"ab\""),
         Tipo::Texto,
         &valores(&[Some("x")]),
+        SEMENTE,
     )
     .unwrap_err();
     assert!(matches!(erro, Erro::SimboloInvalido { .. }), "{erro}");
@@ -62,6 +69,7 @@ fn parametros_invalidos_dao_o_mesmo_erro_do_executar() {
         &config("tecnica = \"ruido\"\npercentual = 5"),
         Tipo::Texto,
         &valores(&[Some("x")]),
+        SEMENTE,
     )
     .unwrap_err();
     assert!(matches!(erro, Erro::TecnicaIncompativel { .. }), "{erro}");
@@ -75,6 +83,7 @@ fn limites_do_ruido_que_nao_sao_numeros_sao_recusados() {
             &config(&format!("tecnica = \"ruido\"\nabsoluto = 1\n{limite}")),
             Tipo::Inteiro,
             &valores(&[Some("5")]),
+            SEMENTE,
         )
         .unwrap_err();
         assert!(
@@ -146,6 +155,7 @@ fn tecnicas_aceitas_por_tipo_sao_as_que_o_nucleo_executa() {
                 &exemplo(tecnica),
                 tipo,
                 &valores(&[Some(valor_do_tipo(tipo))]),
+                SEMENTE,
             );
             match r {
                 Ok(_) => assert!(tecnica.aceita(tipo), "{tecnica:?} em {tipo:?}"),
@@ -156,4 +166,25 @@ fn tecnicas_aceitas_por_tipo_sao_as_que_o_nucleo_executa() {
             }
         }
     }
+}
+
+#[test]
+fn mesma_semente_da_o_mesmo_depois() {
+    // A interface redesenha a prévia a cada clique: o "depois" não pode mudar sozinho.
+    let nomes = config("tecnica = \"substituicao\"\nsubstituto = \"nome\"");
+    let amostra = valores(&[Some("Maria Souza"), Some("JOÃO PEREIRA"), None]);
+    let primeiro = simular(&nomes, Tipo::Texto, &amostra, SEMENTE).unwrap();
+    for _ in 0..20 {
+        assert_eq!(
+            simular(&nomes, Tipo::Texto, &amostra, SEMENTE).unwrap(),
+            primeiro
+        );
+    }
+    let outras: Vec<_> = (0..20)
+        .map(|s| simular(&nomes, Tipo::Texto, &amostra, s).unwrap())
+        .collect();
+    assert!(
+        outras.iter().any(|o| *o != primeiro),
+        "a semente deve influir"
+    );
 }

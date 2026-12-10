@@ -212,12 +212,16 @@ pub fn reverter(
 /// Os parâmetros são validados como no [`executar`], com o mesmo erro. A cifragem
 /// reversível usa uma chave descartável: o resultado mostra a forma, não o valor que a
 /// execução real vai produzir.
+///
+/// A mesma `semente` com a mesma configuração e os mesmos valores dá sempre o mesmo
+/// resultado, para a prévia não mudar a cada redesenho da interface.
 pub fn simular(
     coluna: &ConfigColuna,
     tipo: Tipo,
     valores: &[Option<String>],
+    semente: u64,
 ) -> Result<Vec<Option<String>>, Erro> {
-    let mut rng: StdRng = rand::make_rng();
+    let mut rng = StdRng::seed_from_u64(semente);
     let mestra = Mestra::aleatoria(&mut rng);
     let mut ctx = Contexto::new(rng, Some(mestra), false);
     // Sem delimitador: na simulação o símbolo de redação não é conferido contra ele.
