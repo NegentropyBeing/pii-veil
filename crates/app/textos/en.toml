@@ -123,7 +123,7 @@ subst_nome = "Person name"
 subst_cpf = "CPF"
 subst_cnpj = "CNPJ"
 subst_mascara = "Custom mask"
-dica_nome = "Keeps number of parts, particles (da, de, Dr.), casing, accents and first-name gender."
+dica_nome = "Generates a plausible Brazilian name. Keeps casing, accents, title (Dr., Sra.) and first-name gender. A one-word name stays one word."
 mascara = "Mask"
 dica_mascara = """
 #   digit

@@ -123,7 +123,7 @@ subst_nome = "Nome de pessoa"
 subst_cpf = "CPF"
 subst_cnpj = "CNPJ"
 subst_mascara = "Máscara customizada"
-dica_nome = "Preserva número de partes, partículas (da, de, Dr.), caixa, acentos e gênero do primeiro nome."
+dica_nome = "Gera um nome brasileiro provável. Mantém caixa, acentos, título (Dr., Sra.) e gênero do primeiro nome. Nome de uma palavra continua com uma palavra."
 mascara = "Máscara"
 dica_mascara = """
 #   dígito

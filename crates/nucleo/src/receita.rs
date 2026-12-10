@@ -298,7 +298,7 @@ impl NomeTecnica {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Substituto {
-    /// Nome de pessoa (D14): partes, partículas, caixa, acentos e gênero preservados.
+    /// Nome de pessoa (D14, D59): nome provável; caixa, acentos, título e gênero mantidos.
     Nome,
     /// CPF com dígitos verificadores sempre errados (D15).
     Cpf,
