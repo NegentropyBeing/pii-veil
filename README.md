@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/imagens/pii-veil-flag-dark.png">
+    <img alt="pii-veil" src="docs/imagens/pii-veil-flag-light.png" width="640">
+  </picture>
+</p>
+
 # pii-veil
 
 **Blinda dados pessoais (PII) em arquivos tabulares sem mexer no resto.**
